@@ -1,0 +1,57 @@
+<!doctype html><title>Film music cutter</title>
+<script type="module">
+// Cuts the music for the two films out of "Trailer Sport Stylish" by Anton_Vlasov (Pixabay, Pixabay content licence),
+// downloaded to stock-src/. The MP3 is sliced on whole frames, so nothing is re-encoded, then decoded again to measure
+// exactly where the wanted moment sits in the slice ("lead"). Copy the printed numbers into src/config/media.ts.
+//   /scripts/films/music.html?go
+// Beat grid: 172 bpm (0.3488 s a beat), first beat 0.075 s; a big hit every 16 beats from 4.6 s.
+const SRC = '/stock-src/pixabay-music-trailer-sport-stylish-16073.mp3'
+const BEAT = 0.3488, FIRST = 0.075
+// [name, track time at film time 0, seconds to keep after it]
+const CUTS = [
+  ['intro', FIRST, 12.9 + 2.5],  // the film's two big hits fall at 4.6 s and 10.2 s; 2.5 s tail to fade out
+  ['finale', FIRST + 157 * BEAT, 16 * BEAT + 0.4], // one 16-beat phrase from 54.8 s, looped with the film
+]
+
+const bytes = new Uint8Array(await (await fetch(SRC)).arrayBuffer())
+// skip an ID3v2 tag
+let p = 0
+if (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) p = 10 + ((bytes[6] & 127) << 21 | (bytes[7] & 127) << 14 | (bytes[8] & 127) << 7 | (bytes[9] & 127))
+const RATES = [44100, 48000, 32000], KBPS = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320]
+const frames = [] // byte offsets of MPEG-1 layer III frames
+while (p + 4 < bytes.length) {
+  if (bytes[p] === 0xff && (bytes[p + 1] & 0xfe) === 0xfa) {
+    const br = KBPS[bytes[p + 2] >> 4], sr = RATES[(bytes[p + 2] >> 2) & 3], pad = (bytes[p + 2] >> 1) & 1
+    if (br && sr) { frames.push(p); p += Math.floor(144000 * br / sr) + pad; continue }
+  }
+  p++
+}
+const FT = 1152 / 44100
+const ac = new OfflineAudioContext(2, 1, 44100)
+const full = await ac.decodeAudioData(bytes.slice().buffer)
+const mono = (b) => { const L = b.getChannelData(0), R = b.numberOfChannels > 1 ? b.getChannelData(1) : L, m = new Float32Array(b.length); for (let i = 0; i < m.length; i++) m[i] = (L[i] + R[i]) / 2; return m }
+const F = mono(full)
+
+const result = {}
+for (const [name, t0, keep] of CUTS) {
+  // start a few frames early: the first frames of a slice decode badly (bit reservoir)
+  const f0 = Math.max(0, Math.floor(t0 / FT) - 4), f1 = Math.min(frames.length - 1, Math.ceil((t0 + keep) / FT) + 2)
+  const slice = bytes.slice(frames[f0], frames[f1])
+  const dec = await ac.decodeAudioData(slice.slice().buffer)
+  // find the decoder's offset: match 0.5 s of the full track at t0 against the slice
+  const S = mono(dec), i0 = Math.round(t0 * 44100), N = 22050, guess = Math.round((t0 - f0 * FT) * 44100)
+  let best = -Infinity, at = guess
+  for (let o = guess - 3000; o <= guess + 3000; o++) {
+    if (o < 0) continue
+    let s = 0; for (let i = 0; i < N; i += 4) s += F[i0 + i] * S[o + i]
+    if (s > best) { best = s; at = o }
+  }
+  result[name] = { lead: +(at / 44100).toFixed(4), kb: Math.round(slice.length / 1024), dur: +dec.duration.toFixed(3) }
+  if (new URLSearchParams(location.search).has('go')) {
+    const r = await fetch(`/__film?name=music-${name}.mp3`, { method: 'POST', body: new Blob([slice], { type: 'audio/mpeg' }) })
+    result[name].saved = r.ok
+  }
+}
+window.result = result
+document.body.textContent = JSON.stringify(result)
+</script>

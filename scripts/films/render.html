@@ -1,0 +1,348 @@
+<!doctype html><title>Film renderer</title><style>body{margin:0;background:#111;color:#ccc;font:12px monospace}canvas{display:block;max-width:100vw;max-height:100vh}</style>
+<script type="module">
+// Offline renderer for the opening and closing films. Each output frame averages N sub-frames with jittered lens,
+// shutter time, pixel and sun position (depth of field, motion blur, anti-aliasing, soft shadows), then is encoded to
+// H.264 with WebCodecs, wrapped in MP4 and posted to the dev server (vite.config.ts writes it to public/media/).
+//   /scripts/films/render.html?shot=intro            render and save intro-wide.mp4 + intro-poster.webp
+//   /scripts/films/render.html?shot=finale&t=3       one preview frame at 3 s, nothing saved
+import * as T from 'three'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
+import { mp4 } from './mp4.js'
+const q = new URLSearchParams(location.search), SHOT = q.get('shot') || 'intro', tall = q.has('tall')
+const W = +(q.get('w') || (tall ? 720 : 1920)), H = +(q.get('h') || (tall ? 1280 : 1080)), N = +(q.get('n') || 24), FPS = 30
+const DUR = SHOT === 'intro' ? 12 : 10
+const R = new T.WebGLRenderer({ preserveDrawingBuffer: true, powerPreference: 'high-performance' })
+R.setSize(W, H, false); document.body.append(R.domElement)
+R.shadowMap.enabled = true; R.shadowMap.type = T.PCFShadowMap
+const S = new T.Scene(), RAD = Math.PI / 180
+let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+const tl = new T.TextureLoader()
+const tex = async (f, rx, ry, srgb = true) => { const t = await tl.loadAsync('/scripts/films/' + f); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(rx, ry); t.anisotropy = 16; if (srgb) t.colorSpace = T.SRGBColorSpace; return t }
+
+/* ---- light and sky: golden hour for the opening, sunset for the close ---- */
+const LOOK = SHOT === 'intro'
+  ? { sun: [0.6, 0.14, 0.79], sunCol: '#ffb56e', sunI: 7.5, haze: '#f2c48e', zen: [0.20, 0.36, 0.62], fog: 0.0019 }
+  : { sun: [0.22, 0.05, 0.97], sunCol: '#ff8a40', sunI: 6.5, haze: '#f0a46e', zen: [0.17, 0.22, 0.42], fog: 0.0024 }
+const SUN = new T.Vector3(...LOOK.sun).normalize(), HAZE = new T.Color(LOOK.haze)
+S.fog = new T.FogExp2(HAZE, LOOK.fog)
+// Sky dome with two ranges of mountains drawn into it (they sit at infinity, so they follow the camera).
+const sky = new T.Mesh(new T.SphereGeometry(500, 64, 32), new T.ShaderMaterial({
+  side: T.BackSide, depthWrite: false, fog: false, uniforms: { s: { value: SUN }, haze: { value: HAZE }, zen: { value: new T.Color(...LOOK.zen) } },
+  vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+  fragmentShader: `varying vec3 d; uniform vec3 s, haze, zen;
+    float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5);}
+    float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+    float n1(float x){return n(vec2(x,.5));}
+    float ridge(float a, float k, float o){ float r=0., w=.5; for(int i=0;i<6;i++){ r+=w*(1.-abs(n1(a*k+o)*2.-1.)); k*=2.03; w*=.5; } return r; }
+    void main(){ vec3 v=normalize(d); float y=v.y, a=atan(v.x,v.z);
+      float yp=max(y,0.);
+      vec3 c=mix(haze*1.03, zen, smoothstep(0.,.55,yp));
+      vec2 p=v.xz/(yp+.2)*1.2; float cl=n(p*vec2(1.,2.6))*.55+n(p*vec2(2.3,5.))*.28+n(p*vec2(5.,11.))*.17;
+      vec3 sunc=vec3(1.,.72,.45);
+      float g=max(dot(v,s),0.);
+      c=mix(c, mix(vec3(1.02,.92,.82), sunc*1.3, pow(g,8.)), smoothstep(.55,.9,cl)*smoothstep(.05,.3,yp)*.5);
+      c+=sunc*(pow(g,5.)*.45+pow(g,50.)*1.2+pow(g,1200.)*40.);
+      // far range: tall, pale, snow on the tops
+      float hf=.02+ridge(a,2.6,7.)*.15;
+      // near range: lower, darker, closer
+      float hn=-.004+ridge(a,5.,31.)*.07;
+      vec2 sh=normalize(s.xz+1e-4); float facing=dot(normalize(v.xz+1e-4), sh);
+      if(y<hf){ float t=(hf-y)/hf; vec3 m=mix(vec3(.55,.5,.55), vec3(.36,.34,.42), t);
+        m=mix(m, vec3(1.,.93,.86), smoothstep(.55,1.,1.-t)*smoothstep(.07,.1,hf)*.8);
+        m=mix(m, haze, .42-.15*facing); c=m; }
+      if(y<hn){ float t=clamp((hn-y)/.05,0.,1.); vec3 m=mix(vec3(.30,.29,.28), vec3(.20,.22,.2), t); m=mix(m, haze, .22-.12*facing); c=m; }
+      if(y<-.002) c=mix(vec3(.2,.22,.19), haze, .45);
+      c+=sunc*pow(g,3.)*.25*smoothstep(.15,-.02,y);
+      gl_FragColor=vec4(c,1.); }` }))
+S.add(sky)
+
+/* ---- circuit: a straight with kerbs, run-off, barriers, trees and a grandstand; it slides under the car ---- */
+const world = new T.Group(); S.add(world)
+const add = (geo, mat, p = [0, 0, 0], flat, parent = world) => { const m = new T.Mesh(geo, mat); m.position.set(...p); if (flat) m.rotation.x = -Math.PI / 2; m.receiveShadow = true; parent.add(m); return m }
+const Z0 = -260, L = 960, ZC = Z0 + L / 2 // track runs z = -260 .. 700
+const RW = 15 // road from x = -4.6 to x = 10.4
+const asphaltMat = new T.MeshStandardMaterial({ map: await tex('asphalt.png', RW / 1.4, L / 1.4), normalMap: await tex('asphalt_n.png', RW / 1.4, L / 1.4, false), normalScale: new T.Vector2(0.9, 0.9), roughness: 0.8 })
+add(new T.PlaneGeometry(RW, L), asphaltMat, [-4.6 + RW / 2, 0, ZC], true)
+add(new T.PlaneGeometry(10, L), new T.MeshStandardMaterial({ map: await tex('rubber.png', 1, 12), transparent: true, depthWrite: false, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2 }), [0, 0.002, ZC], true)
+for (const x of [-4.0, 9.8]) add(new T.PlaneGeometry(0.16, L), new T.MeshStandardMaterial({ color: '#d9d6ce', roughness: 0.7 }), [x, 0.004, ZC], true)
+const grass = new T.MeshStandardMaterial({ map: await tex('grass.png', 80, 200), roughness: 1, color: '#77804f' })
+add(new T.PlaneGeometry(400, L + 400), grass, [-205.2, -0.02, ZC], true)
+add(new T.PlaneGeometry(400, L + 400), grass, [211, -0.02, ZC], true)
+const kerbs = { a: [], b: [] }
+for (let i = 0; i < L; i++) for (const [x, r] of [[-5.15, 0.06], [10.95, -0.06]]) {
+  const g = new T.BoxGeometry(1.1, 0.12, 1); g.rotateZ(r); g.translate(x, 0, Z0 + i + 0.5); kerbs[i % 2 ? 'a' : 'b'].push(g) }
+add(mergeGeometries(kerbs.a), new T.MeshStandardMaterial({ color: '#b02a22', roughness: 0.55 }))
+add(mergeGeometries(kerbs.b), new T.MeshStandardMaterial({ color: '#e6e2d8', roughness: 0.55 }))
+const prof = new T.Shape(); prof.moveTo(0, 0); for (let i = 0; i <= 24; i++) prof.lineTo(0.06 * Math.abs(Math.sin((i / 24) * Math.PI * 2)), (i / 24) * 0.31); prof.lineTo(-0.02, 0.31); prof.lineTo(-0.02, 0)
+const rails = [], posts = []
+for (const [x, flip] of [[-13, 1], [22, -1]]) {
+  for (let k = 0; k < 3; k++) { const g = new T.ExtrudeGeometry(prof, { depth: L, bevelEnabled: false }); if (flip < 0) g.scale(-1, 1, 1); g.translate(x, 0.12 + k * 0.33, Z0); rails.push(g) }
+  for (let z = Z0; z < Z0 + L; z += 2) { const g = new T.BoxGeometry(0.1, 1.2, 0.12); g.translate(x - 0.1 * flip, 0.6, z); posts.push(g) } }
+add(mergeGeometries(rails), new T.MeshStandardMaterial({ color: '#b5b8b9', metalness: 0.6, roughness: 0.4 }))
+add(mergeGeometries(posts), new T.MeshStandardMaterial({ color: '#77797a', roughness: 0.7 }))
+// grandstand and pit building on the right, far down the straight
+const stand = []
+for (let r = 0; r < 9; r++) { const g = new T.BoxGeometry(5, 0.6, 120); g.translate(34 + r * 1.6, 0.3 + r * 0.6, 420); stand.push(g) }
+add(mergeGeometries(stand), new T.MeshStandardMaterial({ color: '#6d7077', roughness: 0.9 }))
+const roof = new T.BoxGeometry(20, 0.3, 124); roof.translate(40, 8.6, 420); add(roof, new T.MeshStandardMaterial({ color: '#e4e6ea', roughness: 0.6 }))
+const cols = []; for (let z = 362; z <= 478; z += 12) { const g = new T.BoxGeometry(0.3, 8.6, 0.3); g.translate(48.5, 4.3, z); cols.push(g) }
+add(mergeGeometries(cols), new T.MeshStandardMaterial({ color: '#c8cacf', roughness: 0.6 }))
+// tree lines either side, fading into the haze
+const leaves = []
+const tree = (x, z, h, r) => { for (let i = 0; i < 40; i++) {
+  const a = rnd() * 6.28, y = Math.sqrt(rnd()) * 0.95, rr = r * Math.sqrt(rnd()) * (1.1 - y * 0.8), s = 0.45 + rnd() * 0.8
+  const g = new T.IcosahedronGeometry(s, 0); g.scale(1, 1.2, 1); g.rotateY(a); g.translate(x + Math.cos(a) * rr, h * y, z + Math.sin(a) * rr); leaves.push(g) } }
+for (let z = Z0; z < Z0 + L; z += 2.2) {
+  tree(-60 - rnd() * 30, z, 6 + 2.2 * Math.sin(z * 0.045) + 1.4 * Math.sin(z * 0.13) + rnd() * 2, 2.6)
+  if (z < 340 || z > 500) tree(70 + rnd() * 30, z, 6 + 2 * Math.sin(z * 0.05) + rnd() * 2.5, 2.6) }
+leaves.forEach((g) => g.deleteAttribute('uv')); const tg = mergeGeometries(leaves); tg.computeVertexNormals()
+add(tg, new T.MeshStandardMaterial({ color: '#57603c', roughness: 1 }))
+
+/* ---- sun ---- */
+const sun = new T.DirectionalLight(LOOK.sunCol, LOOK.sunI); sun.castShadow = true
+sun.shadow.mapSize.set(4096, 4096); Object.assign(sun.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7, near: 1, far: 70 }); sun.shadow.bias = -0.0012; sun.shadow.normalBias = 0.022
+S.add(sun, sun.target)
+const cubeRT = new T.WebGLCubeRenderTarget(512, { type: T.HalfFloatType }); const cube = new T.CubeCamera(0.3, 900, cubeRT); cube.position.set(0, 0.7, 0)
+const pm = new T.PMREMGenerator(R)
+S.environmentIntensity = 0.9
+
+/* ---- car (same model and clean-up as the site; see archive/rendered-intro/scripts/render.html) ---- */
+function tessellate(geo, n) {
+  const g = geo.index ? geo.toNonIndexed() : geo, P = g.attributes.position, Nn = g.attributes.normal, U = g.attributes.uv, op = [], on = [], ou = []
+  const p = [0, 1, 2].map(() => new T.Vector3()), m = [0, 1, 2].map(() => new T.Vector3())
+  const edge = (i, j) => p[i].clone().multiplyScalar(2).add(p[j]).addScaledVector(m[i], -p[j].clone().sub(p[i]).dot(m[i])).divideScalar(3)
+  const mid = (i, j) => { const d = p[j].clone().sub(p[i]), l = d.lengthSq() || 1, v = 2 * d.dot(m[i].clone().add(m[j])) / l; return m[i].clone().add(m[j]).addScaledVector(d, -v).normalize() }
+  for (let t = 0; t < P.count; t += 3) {
+    for (let k = 0; k < 3; k++) { p[k].fromBufferAttribute(P, t + k); m[k].fromBufferAttribute(Nn, t + k).normalize() }
+    const b210 = edge(0, 1), b120 = edge(1, 0), b021 = edge(1, 2), b012 = edge(2, 1), b102 = edge(2, 0), b201 = edge(0, 2)
+    const E = b210.clone().add(b120).add(b021).add(b012).add(b102).add(b201).divideScalar(6), V = p[0].clone().add(p[1]).add(p[2]).divideScalar(3)
+    const b111 = E.clone().addScaledVector(E.clone().sub(V), 0.5), n110 = mid(0, 1), n011 = mid(1, 2), n101 = mid(2, 0)
+    const at = (i, j) => { const u = i / n, v = j / n, w = 1 - u - v, q = new T.Vector3(), r = new T.Vector3()
+      q.addScaledVector(p[0], w ** 3).addScaledVector(p[1], u ** 3).addScaledVector(p[2], v ** 3).addScaledVector(b210, 3 * w * w * u).addScaledVector(b120, 3 * w * u * u).addScaledVector(b201, 3 * w * w * v).addScaledVector(b021, 3 * u * u * v).addScaledVector(b102, 3 * w * v * v).addScaledVector(b012, 3 * u * v * v).addScaledVector(b111, 6 * w * u * v)
+      r.addScaledVector(m[0], w * w).addScaledVector(m[1], u * u).addScaledVector(m[2], v * v).addScaledVector(n110, w * u).addScaledVector(n011, u * v).addScaledVector(n101, w * v).normalize()
+      op.push(q.x, q.y, q.z); on.push(r.x, r.y, r.z)
+      if (U) ou.push(w * U.getX(t) + u * U.getX(t + 1) + v * U.getX(t + 2), w * U.getY(t) + u * U.getY(t + 1) + v * U.getY(t + 2)) }
+    for (let i = 0; i < n; i++) for (let j = 0; j < n - i; j++) { at(i, j); at(i + 1, j); at(i, j + 1); if (i + j < n - 1) { at(i + 1, j); at(i + 1, j + 1); at(i, j + 1) } }
+  }
+  const o = new T.BufferGeometry(); o.setAttribute('position', new T.Float32BufferAttribute(op, 3)); o.setAttribute('normal', new T.Float32BufferAttribute(on, 3)); if (U) o.setAttribute('uv', new T.Float32BufferAttribute(ou, 2)); return o
+}
+const HUBS = [[0.3415, 1.556], [0.3415, -1.3]]
+function archCurves(geo) {
+  const P = geo.attributes.position, I = geo.index, key = (i) => [P.getX(i), P.getY(i), P.getZ(i)].map((v) => Math.round(v * 2000)).join(), edges = new Map()
+  for (let t = 0; t < I.count; t += 3) for (let k = 0; k < 3; k++) { const a = I.getX(t + k), b = I.getX(t + (k + 1) % 3), ka = key(a), kb = key(b), e = ka < kb ? ka + '|' + kb : kb + '|' + ka; const x = edges.get(e); edges.set(e, x ? { n: x.n + 1, a, b } : { n: 1, a, b }) }
+  return HUBS.map(([hy, hz]) => { const pts = new Map()
+    for (const { n, a, b } of edges.values()) if (n === 1) for (const i of [a, b]) { const x = P.getX(i), y = P.getY(i) - hy, z = P.getZ(i) - hz, r = Math.hypot(y, z), th = Math.atan2(y, z); if (x > 0.8 && r > 0.35 && r < 0.46 && th > -0.15 && th < 3.3) { const k = Math.round(th * 60); if (!pts.has(k) || pts.get(k)[1] > r) pts.set(k, [th, r]) } }
+    return [...pts.values()].sort((a, b) => a[0] - b[0]) })
+}
+function roundArches(geo, curves) {
+  const P = geo.attributes.position
+  for (let i = 0; i < P.count; i++) { const x = P.getX(i); if (Math.abs(x) < 0.72) continue
+    HUBS.forEach(([hy, hz], w) => { const y = P.getY(i) - hy, z = P.getZ(i) - hz, r = Math.hypot(y, z); if (r < 0.33 || r > 0.56) return
+      const th = Math.atan2(y, z), c = curves[w]; let k = c.findIndex((q) => q[0] > th) - 1; if (k < 1 || k > c.length - 3) return
+      const [a, b, d, e] = [c[k - 1], c[k], c[k + 1], c[k + 2]], h = d[0] - b[0], u = (th - b[0]) / h
+      const chord = (b[1] * d[1] * Math.sin(h)) / (b[1] * Math.sin(th - b[0]) + d[1] * Math.sin(d[0] - th))
+      const m0 = ((d[1] - a[1]) / (d[0] - a[0])) * h, m1 = ((e[1] - b[1]) / (e[0] - b[0])) * h
+      const curve = (2 * u ** 3 - 3 * u * u + 1) * b[1] + (u ** 3 - 2 * u * u + u) * m0 + (-2 * u ** 3 + 3 * u * u) * d[1] + (u ** 3 - u * u) * m1
+      const f = Math.max(0, 1 - Math.abs(r - chord) / 0.11), s = 1 + (Math.min(0.006, Math.max(-0.006, curve - chord)) * f) / r
+      P.setY(i, hy + y * s); P.setZ(i, hz + z * s) }) }
+}
+const sidewall = (m) => { m.onBeforeCompile = (sh) => {
+  sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>
+varying vec3 wp;`).replace('#include <project_vertex>', `#include <project_vertex>
+wp=(modelMatrix*vec4(transformed,1.)).xyz;`)
+  sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+varying vec3 wp;`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+    { vec2 c=vec2(.3415, wp.z>0.?1.556:-1.3); vec2 d=wp.yz-c; float r=length(d); vec2 rd=d/r;
+      float ring=0.; ring+=smoothstep(.002,.0,abs(r-.262)); ring-=smoothstep(.002,.0,abs(r-.266)); ring+=smoothstep(.002,.0,abs(r-.303)); ring-=smoothstep(.002,.0,abs(r-.307));
+      vec3 w=vec3(0.,rd.x,rd.y)*ring*.9; normal=normalize(normal+(viewMatrix*vec4(w,0.)).xyz); }`) } }
+const carG = new T.Group(); S.add(carG)
+const { scene: car } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('/models/m4.glb')
+const paint = new T.MeshPhysicalMaterial({ color: '#0d0e10', metalness: 0.75, roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.08, side: T.DoubleSide })
+const rubber = new T.MeshPhysicalMaterial({ color: '#101113', roughness: 0.8, specularIntensity: 0.3 }); sidewall(rubber)
+const baked = [], names = new Set()
+car.traverse((o) => {
+  if (!o.isMesh) return
+  const m = o.material; names.add(m.name)
+  const lv = { paint: 4, tyre: 4, rim: 2, Material_694: 3, Material_706: 2 }[m.name]; if (lv) {
+    o.updateWorldMatrix(true, false)
+    const raw = o.geometry.index ? o.geometry.clone() : o.geometry, f = new T.BufferGeometry(), v = new T.Vector3(), nm = new T.Matrix3().getNormalMatrix(o.matrixWorld)
+    const P = raw.attributes.position, Q = raw.attributes.normal, p2 = [], n2 = [], u2 = []
+    for (let i = 0; i < P.count; i++) { v.fromBufferAttribute(P, i).applyMatrix4(o.matrixWorld); p2.push(v.x, v.y, v.z); v.fromBufferAttribute(Q, i).applyMatrix3(nm).normalize(); n2.push(v.x, v.y, v.z); if (raw.attributes.uv) u2.push(raw.attributes.uv.getX(i), raw.attributes.uv.getY(i)) }
+    f.setAttribute('position', new T.Float32BufferAttribute(p2, 3)); f.setAttribute('normal', new T.Float32BufferAttribute(n2, 3)); if (u2.length) f.setAttribute('uv', new T.Float32BufferAttribute(u2, 2)); f.setIndex(raw.index)
+    if (m.name === 'paint' || m.name === 'Material_694') o.userData.raw = f
+    o.geometry = tessellate(f, lv); baked.push(o)
+  }
+  o.castShadow = !/glass/.test(m.name); o.receiveShadow = true
+  if (m.name === 'paint') o.material = paint
+  else if (m.name === 'glass') { m.color.set('#0b0e11'); m.opacity = 0.82; m.roughness = 0.02; m.metalness = 0; m.depthWrite = false }
+  else if (m.name === 'lampglass') { m.color.set('#05070a'); m.opacity = 0.16; m.roughness = 0.01; m.depthWrite = false }
+  else if (m.name === 'upholstery') m.color.set('#2b2c2e')
+  else if (m.name === 'rim') { m.color.set('#2e3034'); m.metalness = 0.85; m.roughness = 0.3 }
+  else if (m.name === 'tyre') { o.material = rubber }
+  else if (m.name === 'muffler') { m.color.set('#0c0c0d'); m.roughness = 0.8 }
+  if (m.name === 'Material_161') { m.emissive = new T.Color('#eef6ff'); m.emissiveIntensity = 5 } // daytime running lights
+})
+for (const o of baked) { carG.add(o); o.position.set(0, 0, 0); o.rotation.set(0, 0, 0); o.scale.set(1, 1, 1); o.updateMatrix() }
+carG.add(car)
+{ let cv; const pick = []; car.updateMatrixWorld(true)
+  baked.forEach((o) => { if (o.userData.raw) { if (o.material === paint) cv = archCurves(o.userData.raw); pick.push(o) } })
+  pick.forEach((o) => roundArches(o.geometry, cv)) }
+// Wheels: split the baked tyre and rim meshes into front and rear sets so they can spin about their axles.
+const spinners = []
+for (const o of [...baked]) {
+  if (o.material !== rubber && o.material.name !== 'rim') continue
+  const P = o.geometry.attributes.position, Nn = o.geometry.attributes.normal
+  HUBS.forEach(([hy, hz], w) => {
+    const pp = [], nn = []
+    for (let t = 0; t < P.count; t += 3) {
+      const cz = (P.getZ(t) + P.getZ(t + 1) + P.getZ(t + 2)) / 3; if ((cz > 0.13) !== (w === 0)) continue
+      for (let k = 0; k < 3; k++) { pp.push(P.getX(t + k), P.getY(t + k) - hy, P.getZ(t + k) - hz); nn.push(Nn.getX(t + k), Nn.getY(t + k), Nn.getZ(t + k)) } }
+    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pp, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(nn, 3))
+    const m = new T.Mesh(g, o.material); m.position.set(0, hy, hz); m.castShadow = m.receiveShadow = true; carG.add(m); spinners.push(m) })
+  o.visible = false
+}
+const block = new T.Mesh(new T.BoxGeometry(1.1, 0.5, 4), new T.MeshBasicMaterial({ color: '#050506' })); block.position.y = 0.46; carG.add(block)
+S.traverse((o) => { const m = o.material; if (m && 'roughness' in m) { m.roughness = Math.max(m.roughness, 0.13); if (m.clearcoat) m.clearcoatRoughness = Math.max(m.clearcoatRoughness, 0.08) } })
+const aoq = new T.Mesh(new T.PlaneGeometry(4.8, 7.2), new T.ShaderMaterial({ transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4,
+  uniforms: { m: { value: await tl.loadAsync('/models/shadow.webp') } },
+  vertexShader: 'varying vec2 v; void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  // the baked contact shadow has a faint floor; cut it so no rectangle shows from far away
+  fragmentShader: 'varying vec2 v; uniform sampler2D m; void main(){ float a=texture2D(m,v).g; gl_FragColor=vec4(0.02,0.02,0.02, smoothstep(.12,1.,a)*.85); }' }))
+aoq.rotation.x = -Math.PI / 2; aoq.position.y = 0.006; carG.add(aoq); window.dbg = { ...window.dbg, aoq, sun, block }
+window.dbg = { ...window.dbg, car, T, S, carG }
+
+/* ---- motion: where the car is, and where the camera is, at time t ---- */
+const carZ = SHOT === 'intro' ? (t) => -40 + 34 * t : (t) => -70 + 24 * t + 1.3 * t * t
+// keyframes [t, camera position, look-at point]; intro in the car's own frame, finale in the world's
+const KEYS = SHOT === 'intro' ? [
+  [0.0, [0.55, 0.10, 5.9], [0.05, 0.55, 1.6], 31],
+  [3.0, [-0.35, 0.11, 5.2], [0.0, 0.57, 1.5], 31],
+  [6.0, [0.25, 0.13, 5.0], [0.0, 0.60, 1.3], 32],
+  [7.6, [1.9, 1.05, 7.2], [0.0, 0.62, 0.45], 32],
+  [9.0, [5.6, 4.6, 14.5], [0.0, 0.70, -0.6], 36],
+  [12.0, [15.0, 17.5, 34.0], [0.5, 1.8, -24.0], 42],
+] : [
+  // the look-at point is ignored here: the camera follows the car (see pose)
+  [0.0, [-17.5, 2.2, 12.0], [0, 0, 0], 13],
+  [3.0, [-17.0, 2.3, 16.0], [0, 0, 0], 30],
+  [6.5, [-16.0, 2.6, 19.0], [0, 0, 0], 17],
+  [10.0, [-15.5, 3.0, 21.0], [0, 0, 0], 12],
+]
+function track(t) { // cubic Hermite through the keys, tangents from neighbours: smooth speed through every key
+  const K = KEYS; let i = K.length - 2
+  for (let j = 0; j < K.length - 1; j++) if (t < K[j + 1][0]) { i = j; break }
+  const t0 = K[i][0], h = K[i + 1][0] - t0, u = Math.min(1, Math.max(0, (t - t0) / h))
+  const tan = (j, c) => { const a = K[Math.max(0, j - 1)], b = K[Math.min(K.length - 1, j + 1)]; return b[c].map((x, k) => (x - a[c][k]) / (b[0] - a[0]) * h) }
+  const herm = (c) => { const p0 = K[i][c], p1 = K[i + 1][c], m0 = tan(i, c), m1 = tan(i + 1, c), u2 = u * u, u3 = u2 * u
+    return p0.map((_, k) => (2 * u3 - 3 * u2 + 1) * p0[k] + (u3 - 2 * u2 + u) * m0[k] + (-2 * u3 + 3 * u2) * p1[k] + (u3 - u2) * m1[k]) }
+  const e = u * u * (3 - 2 * u)
+  return { pos: herm(1), at: herm(2), fov: K[i][3] + (K[i + 1][3] - K[i][3]) * e }
+}
+const cam = new T.PerspectiveCamera(30, W / H, 0.05, 1200)
+const hfovScale = tall ? 0.62 : 1 // portrait: keep roughly the same width of view as the landscape film
+// Landscape opening: as the camera pulls out, slide the picture so the car ends right of the hero headline
+// (a lens shift: framing moves, perspective does not). In NDC units, where 1 is half the frame width.
+const ss = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x) }
+const shiftX = (t) => (SHOT === 'intro' && !tall ? ss(7.2, 9.4, t) * 0.5 + ss(9.4, 12, t) * 0.12 : 0)
+function pose(t, lx, ly, jx, jy) {
+  const z = carZ(t), { pos, at, fov } = track(t)
+  world.position.z = -z // the car stays at the origin; the circuit moves
+  for (const m of spinners) m.rotation.x = z / 0.335
+  // a little life in the camera: road buzz low down, a slow float higher up
+  const low = Math.max(0, 1 - pos[1] / 1.2)
+  const bz = [Math.sin(t * 37.1) * 0.004 + Math.sin(t * 13.3) * 0.006, Math.sin(t * 41.7) * 0.004 * low + Math.sin(t * 1.3) * 0.02 * (1 - low), 0]
+  const off = SHOT === 'intro' ? [0, 0, 0] : [0, 0, -z]
+  cam.position.set(pos[0] + off[0] + bz[0], pos[1] + bz[1], pos[2] + off[2])
+  const target = SHOT === 'intro' ? new T.Vector3(...at) : new T.Vector3(-1.4, 0.75, 0) // finale: a pan that keeps the car just right of centre
+  cam.fov = tall ? 2 * Math.atan(Math.tan(fov * RAD / 2) * (16 / 9) * hfovScale * (H / W)) / RAD : fov
+  cam.lookAt(target); cam.updateMatrixWorld()
+  const dist = cam.position.distanceTo(new T.Vector3(0, 0.6, 0)), ap = Math.min(0.03, 0.004 + dist * 0.0009)
+  const f = new T.Vector3(), r = new T.Vector3(), u = new T.Vector3(); cam.matrixWorld.extractBasis(r, u, f)
+  cam.position.addScaledVector(r, lx * ap).addScaledVector(u, ly * ap) // lens offset; the projection shift below re-converges at the focus distance
+  cam.updateProjectionMatrix(); const PM = cam.projectionMatrix.elements
+  const focus = dist // focus on the car
+  PM[8] += jx * 2 / W - PM[0] * lx * ap / focus - shiftX(t); PM[9] += jy * 2 / H - PM[5] * ly * ap / focus
+  cam.projectionMatrixInverse.copy(cam.projectionMatrix).invert(); cam.updateMatrixWorld()
+  sky.position.copy(cam.position)
+}
+
+/* ---- accumulate and grade ---- */
+const mk = (type, depth) => new T.WebGLRenderTarget(W, H, { type, depthBuffer: depth, minFilter: T.LinearFilter })
+const one = mk(T.HalfFloatType, true), sum = mk(T.FloatType, false)
+const fs = (fragmentShader, uniforms, o = {}) => { const s = new T.Scene(); s.add(new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms, vertexShader: 'varying vec2 v; void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}', fragmentShader, ...o }))); return s }
+const addS = fs('varying vec2 v; uniform sampler2D t; uniform float w; void main(){gl_FragColor=vec4(min(texture2D(t,v).rgb,vec3(14.))*w,1.);}', { t: { value: one.texture }, w: { value: 1 / N } }, { blending: T.CustomBlending, blendSrc: T.OneFactor, blendDst: T.OneFactor, blendEquation: T.AddEquation, transparent: true })
+const out = fs(`varying vec2 v; uniform sampler2D t; uniform float seed, fade, asp;
+  float h(vec2 p){return fract(sin(dot(p,vec2(12.99,78.23))+seed)*43758.5);}
+  vec3 aces(vec3 x){ return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.); }
+  void main(){ vec3 c=texture2D(t,v).rgb; vec3 b=vec3(0.); float k=0.;
+    float j0=h(gl_FragCoord.xy*.7)*6.283; for(int i=0;i<300;i++){ float a=float(i)*2.39996+j0, r=pow(float(i)/300.,.8)*.04; b+=max(min(texture2D(t,v+vec2(cos(a),sin(a)*asp)*r).rgb,vec3(5.))-1.3,0.); k+=1.; }
+    c+=b/k*vec3(.30,.24,.18); c*=1.05; c=aces(c);
+    c=pow(c,vec3(1./2.2)); float l=dot(c,vec3(.3,.6,.1)); c=mix(vec3(l),c,1.16);
+    c+=mix(vec3(-.006,.0,.014),vec3(.016,.006,-.012),l);              // teal shadows, warm highlights
+    vec2 q=v-.5; c*=1.-dot(q,q)*.55;                                    // vignette
+    c+=(h(gl_FragCoord.xy)-.5)*.016; c*=fade;
+    gl_FragColor=vec4(c,1.); }`, { t: { value: sum.texture }, seed: { value: 0 }, fade: { value: 1 }, asp: { value: W / H } })
+const oc = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1)
+const halton = (i, b) => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b) } return r }
+R.autoClear = false
+let envTex
+function frame(t) {
+  // reflections: re-capture the surroundings around the car once per frame, without the car
+  world.position.z = -carZ(t); carG.visible = false; sky.position.set(0, 0.7, 0); R.setRenderTarget(null)
+  cube.update(R, S); carG.visible = true
+  envTex?.dispose(); envTex = pm.fromCubemap(cubeRT.texture).texture; S.environment = envTex
+  R.setRenderTarget(sum); R.setClearColor(0, 0); R.clear()
+  for (let i = 0; i < N; i++) {
+    const a = i * 2.39996, rr = Math.sqrt((i + 0.5) / N), b = halton(i + 1, 5) * 6.283, sr = Math.sqrt(halton(i + 1, 7)) * 0.5
+    sun.position.copy(SUN).multiplyScalar(30).add(new T.Vector3(Math.cos(b) * sr, Math.sin(b) * sr, -Math.cos(b) * sr))
+    pose(t + (halton(i + 1, 2) - 0.5) * 0.5 / FPS, Math.cos(a) * rr, Math.sin(a) * rr, halton(i + 1, 3) - 0.5, halton(i + 1, 11) - 0.5)
+    R.setRenderTarget(one); R.clear(); R.render(S, cam)
+    R.setRenderTarget(sum); R.render(addS, oc)
+  }
+  const U = out.children[0].material.uniforms
+  U.seed.value = t
+  // opening: up from black over half a second. finale: dips through black at both ends so the loop joins cleanly
+  const sm = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x) }
+  U.fade.value = SHOT === 'intro' ? sm(t / 0.6) : sm(t / 0.5) * sm((DUR - t) / 0.6)
+  R.setRenderTarget(null); R.clear(); R.render(out, oc)
+}
+window.frame = frame
+
+const save = (name, blob) => fetch('/__film?name=' + name, { method: 'POST', body: blob }).then((r) => { if (!r.ok) throw new Error('save ' + name) })
+const tick = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0) }) // not throttled in hidden tabs
+
+async function render() {
+  const total = Math.round(DUR * FPS), samples = []; let avcC, err
+  const enc = new VideoEncoder({
+    output: (chunk, meta) => { if (meta?.decoderConfig?.description) avcC = new Uint8Array(meta.decoderConfig.description); const b = new Uint8Array(chunk.byteLength); chunk.copyTo(b); samples.push({ b, key: chunk.type === 'key' }) },
+    error: (e) => { err = e },
+  })
+  const cfg = { codec: 'avc1.42E028', width: W, height: H, bitrate: +(q.get('mbps') || 5) * 1e6, bitrateMode: 'variable', framerate: FPS, latencyMode: 'quality', avc: { format: 'avc' } }
+  if (!(await VideoEncoder.isConfigSupported(cfg)).supported) throw new Error('H.264 encoding not supported here')
+  enc.configure(cfg)
+  const posterAt = SHOT === 'intro' ? 0.9 : 3.0, name = `${SHOT}-${tall ? 'tall' : 'wide'}`
+  const t0 = performance.now()
+  for (let i = 0; i < total; i++) {
+    const t = i / FPS; frame(t)
+    if (Math.abs(t - posterAt) < 0.5 / FPS) await save(SHOT + (tall ? '-tall-poster' : '-poster') + '.webp', await new Promise((r) => R.domElement.toBlob(r, 'image/webp', 0.86)))
+    const vf = new VideoFrame(R.domElement, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) })
+    enc.encode(vf, { keyFrame: i % FPS === 0 }); vf.close()
+    while (enc.encodeQueueSize > 4) await tick()
+    if (err) throw err
+    window.progress = { frame: i + 1, total, secPerFrame: +((performance.now() - t0) / 1000 / (i + 1)).toFixed(2) }
+    document.title = `${name} ${i + 1}/${total}`
+    await tick()
+  }
+  await enc.flush(); enc.close()
+  if (err) throw err
+  const blob = mp4(samples, avcC, W, H, FPS)
+  await save(name + '.mp4', blob)
+  window.progress = { ...window.progress, done: true, mb: +(blob.size / 1e6).toFixed(2) }
+}
+
+window.ready = 1
+if (q.has('t')) { frame(+q.get('t')); window.progress = { preview: true } }
+else if (q.has('go')) render().catch((e) => { window.progress = { error: String(e?.message || e) }; console.error(e) })
+</script>

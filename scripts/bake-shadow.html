@@ -1,0 +1,33 @@
+<!doctype html><title>Bake floor shadow</title>
+<!-- Ambient occlusion of the car on the floor: the silhouette is projected along 900 cosine-weighted sky directions and averaged. -->
+<script type="module">
+import * as T from 'three'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
+const W = 512, H = 768, HALF_X = 2.4, HALF_Z = 3.6, N = 900
+const r = new T.WebGLRenderer(); r.setSize(W, H)
+const rt = new T.WebGLRenderTarget(W, H), s = new T.Scene()
+s.overrideMaterial = new T.MeshBasicMaterial({ color: '#fff', side: T.DoubleSide, toneMapped: false })
+const cam = new T.OrthographicCamera(-HALF_X, HALF_X, HALF_Z, -HALF_Z, 0.1, 10)
+cam.up.set(0, 0, -1); cam.position.set(0, 5, 0); cam.lookAt(0, 0, 0)
+const { scene } = await new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync('/models/m4.glb')
+const g = new T.Group(); g.matrixAutoUpdate = false; g.add(scene); s.add(g)
+scene.traverse((o) => { o.frustumCulled = false })
+const sum = new Float32Array(W * H), px = new Uint8Array(W * H * 4)
+for (let i = 0; i < N; i++) {
+  const rad = Math.sqrt((i + 0.5) / N), a = i * 2.39996, x = rad * Math.cos(a), z = rad * Math.sin(a), y = Math.sqrt(1 - rad * rad)
+  g.matrix.set(1, -x / y, 0, 0, 0, 0.001, 0, 0, 0, -z / y, 1, 0, 0, 0, 0, 1); g.matrixWorldNeedsUpdate = true
+  r.setRenderTarget(rt); r.setClearColor(0); r.clear(); r.render(s, cam)
+  r.readRenderTargetPixels(rt, 0, 0, W, H, px)
+  for (let p = 0; p < W * H; p++) sum[p] += px[p * 4] > 127 ? 1 : 0
+}
+const c = document.createElement('canvas'); c.width = W; c.height = H
+const ctx = c.getContext('2d'), im = ctx.createImageData(W, H)
+for (let yy = 0; yy < H; yy++) for (let xx = 0; xx < W; xx++) {
+  const ao = sum[(H - 1 - yy) * W + xx] / N, k = (yy * W + xx) * 4
+  const e = Math.min(1, Math.min(xx, W - xx, yy, H - yy) / 70) // fade to nothing at the quad edge
+  const v = Math.pow(ao, 1.15) * e * e * (3 - 2 * e) * 255 + Math.random() - 0.5
+  im.data[k] = im.data[k + 1] = im.data[k + 2] = v; im.data[k + 3] = 255
+}
+ctx.putImageData(im, 0, 0); document.body.append(c); window.result = c.toDataURL('image/png')
+</script>

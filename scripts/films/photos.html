@@ -1,0 +1,27 @@
+<!doctype html><title>Photo cutter</title>
+<script type="module">
+// Crops the stock photos for the M collection (Pexels, Pexels licence; sources in stock-src/, not published) and writes
+// WebP files to public/media/. Number plates are blurred.   /scripts/films/photos.html?go
+const JOBS = [
+  // [out, source, crop x, y, w, h, plate boxes to blur [x, y, w, h] in source pixels]
+  ['collection-m2.webp', 'pexels-m2-8556278.jpg', 0, 0, 2000, 1333, []],
+  ['collection-m3.webp', 'pexels-m3-32255226.jpg', 0, 800, 2000, 1400, []],
+  ['collection-m5.webp', 'pexels-m5-17888840.jpg', 0, 0, 2000, 1264, [[1300, 755, 200, 95]]],
+  ['collection-m8.webp', 'pexels-m8-40445220.jpg', 0, 1100, 2000, 1400, []],
+]
+const out = {}
+for (const [name, src, x, y, w, h, plates] of JOBS) {
+  const im = new Image(); im.src = '/stock-src/' + src; await im.decode()
+  const W = 1600, H = Math.round(W * h / w), c = document.createElement('canvas'); c.width = W; c.height = H
+  const g = c.getContext('2d'), k = W / w
+  g.drawImage(im, x, y, w, h, 0, 0, W, H)
+  for (const [px, py, pw, ph] of plates) {
+    g.save(); g.beginPath(); g.rect((px - x) * k, (py - y) * k, pw * k, ph * k); g.clip()
+    g.filter = 'blur(10px)'; g.drawImage(c, 0, 0); g.filter = 'blur(10px)'; g.drawImage(c, 0, 0); g.restore()
+  }
+  const b = await new Promise((r) => c.toBlob(r, 'image/webp', 0.78))
+  out[name] = Math.round(b.size / 1024) + ' KB'
+  if (new URLSearchParams(location.search).has('go')) out[name] += (await fetch('/__film?name=' + name, { method: 'POST', body: b })).ok ? ' saved' : ' FAILED'
+}
+window.result = out; document.body.textContent = JSON.stringify(out)
+</script>

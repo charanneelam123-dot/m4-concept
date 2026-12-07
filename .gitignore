@@ -1,0 +1,7 @@
+node_modules
+dist
+*.local
+model-source
+stock-src/
+archive/
+tsconfig.tsbuildinfo

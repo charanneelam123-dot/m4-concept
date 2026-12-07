@@ -1,0 +1,60 @@
+<!doctype html><title>Engine sound cutter</title>
+<script type="module">
+// Cuts the engine sounds out of a real recording of a BMW M4 (Pixabay, "audio m4.wav" by Andreabarata, originally
+// Freesound; Pixabay content licence) into one mono WAV "sprite" that src/lib/engineSynth.ts plays.
+// The source lives in stock-src/ and is not published.   /scripts/films/engine.html?go
+const SRC = '/stock-src/pixabay-audio-m4-50124.mp3'
+// [name, in, out] in seconds of the source. The idle is cut long and its tail crossfaded onto its head so it loops.
+const CUTS = [
+  ['start', 3.55, 10.0],   // starter, catch, flare, settle
+  ['idle', 12.0, 20.5],    // steady idle; loops over 12.0–20.0
+  ['revA', 181.1, 183.05], // throttle blips, free revving
+  ['revB', 183.55, 185.2],
+  ['stop', 75.6, 77.0],    // key off
+]
+const XF = 0.5, GAP = 0.1
+
+const c = new OfflineAudioContext(1, 1, 24000)
+const b = await c.decodeAudioData(await (await fetch(SRC)).arrayBuffer())
+const sr = b.sampleRate, L = b.getChannelData(0), R = b.numberOfChannels > 1 ? b.getChannelData(1) : L
+const mono = (i) => (L[i] + R[i]) / 2
+const parts = [], map = {}
+let at = 0
+for (const [name, a, z] of CUTS) {
+  const i0 = Math.round(a * sr), n0 = Math.round((z - a) * sr)
+  let seg = new Float32Array(n0)
+  for (let i = 0; i < n0; i++) seg[i] = mono(i0 + i)
+  if (name === 'idle') {
+    // equal-power crossfade of the last XF seconds onto the first, then drop the tail: a seamless loop
+    const x = Math.round(XF * sr), n = n0 - x
+    for (let i = 0; i < x; i++) { const u = i / x; seg[i] = seg[i] * Math.sin(u * Math.PI / 2) + seg[n + i] * Math.cos(u * Math.PI / 2) }
+    seg = seg.slice(0, n)
+  } else {
+    const f = Math.round(0.006 * sr)
+    for (let i = 0; i < f; i++) { seg[i] *= i / f; seg[seg.length - 1 - i] *= i / f }
+    if (name === 'stop') { const t = Math.round(0.4 * sr); for (let i = 0; i < t; i++) seg[seg.length - 1 - i] *= i / t }
+  }
+  map[name] = [+(at / sr).toFixed(4), +(seg.length / sr).toFixed(4)]
+  parts.push(seg, new Float32Array(Math.round(GAP * sr)))
+  at += seg.length + Math.round(GAP * sr)
+}
+const all = new Float32Array(at); let o = 0
+for (const p of parts) { all.set(p, o); o += p.length }
+let peak = 0; for (const v of all) peak = Math.max(peak, Math.abs(v))
+const g = 0.89 / peak // about -1 dBFS
+
+// 16-bit PCM WAV
+const buf = new ArrayBuffer(44 + all.length * 2), d = new DataView(buf)
+const str = (p, s) => { for (let i = 0; i < s.length; i++) d.setUint8(p + i, s.charCodeAt(i)) }
+str(0, 'RIFF'); d.setUint32(4, 36 + all.length * 2, true); str(8, 'WAVEfmt ')
+d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, 1, true); d.setUint32(24, sr, true)
+d.setUint32(28, sr * 2, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true); str(36, 'data'); d.setUint32(40, all.length * 2, true)
+for (let i = 0; i < all.length; i++) d.setInt16(44 + i * 2, Math.max(-1, Math.min(1, all[i] * g)) * 32767, true)
+
+window.result = { sr, map, kb: Math.round(buf.byteLength / 1024) }
+if (new URLSearchParams(location.search).has('go')) {
+  const r = await fetch('/__film?name=engine.wav', { method: 'POST', body: new Blob([buf], { type: 'audio/wav' }) })
+  window.result.saved = r.ok
+}
+document.body.textContent = JSON.stringify(window.result)
+</script>

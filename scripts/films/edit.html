@@ -1,0 +1,102 @@
+<!doctype html><title>Film editor</title><style>body{margin:0;background:#111}canvas{display:block;max-width:100vw;max-height:100vh}</style>
+<script type="module">
+// Cuts the opening and closing films from real stock footage, frame by frame, and writes H.264 MP4s like render.html.
+// Source: Pexels video 30678639 by CALI_ MEDIA _ (Pexels licence: free, no attribution required), downloaded to
+// stock-src/. Only shots without number plates or bystanders are used.
+//   /scripts/films/edit.html?film=intro&go        /scripts/films/edit.html?film=finale&tall&go
+//   /scripts/films/edit.html?film=intro&t=10      preview one frame
+import { mp4 } from './mp4.js'
+const q = new URLSearchParams(location.search), FILM = q.get('film') || 'intro', tall = q.has('tall')
+const W = tall ? 720 : 1920, H = tall ? 1280 : 1080, FPS = 30
+const SRC = '/stock-src/m3-headlight-30678639.mp4'
+
+// [source in, source out, horizontal focus for the portrait crop (0..1), zoom from, zoom to, anchor x for landscape zoom]
+// Each shot is played over a whole number of beats of the music (public/media/music-*.mp3), slowed or sped a little
+// to fit, so every cut lands on a beat: see scripts/films/music.html for the beat grid.
+const BEAT = 0.3488 // 172 bpm
+const SHOTS = {
+  intro: [
+    [0.00, 4.00, 0.36, 1, 1, 0.5, 13], // headlight, dip to black, front three-quarter; cuts on the first big hit
+    [4.00, 5.20, 0.45, 1, 1, 0.5, 3],  // wheel and caliper
+    [10.21, 11.63, 0.52, 1, 1, 0.5, 4], // side gill, M badge
+    [8.69, 10.15, 0.45, 1, 1, 0.5, 4], // tail light
+    [11.70, 13.06, 0.5, 1, 1, 0.5, 5], // front corner, lights on
+    // head-on, on the second big hit, as the headline appears. Placed clear of the headline: on the right two-thirds of
+    // the landscape frame, in the top of the portrait one, with the space it leaves fading to black under the type.
+    [16.10, 18.60, 0.5, 1, 1.05, 0.5, 8, { car: 0.51, wide: { x: 0.73 }, tall: { width: 0.7, y: 0 } }],
+  ],
+  finale: [ // 16 beats, one musical phrase, so the film and the music loop together
+    [5.22, 6.05, 0.5, 1, 1, 0.5, 3], // by the sea at dusk
+    [11.70, 13.06, 0.5, 1, 1, 0.5, 4],
+    [13.13, 13.88, 0.5, 1, 1, 0.5, 2], // headlight close-up
+    [16.10, 17.90, 0.5, 1.0, 1.06, 0.5, 5],
+    [4.00, 4.70, 0.45, 1, 1, 0.5, 2],
+  ],
+}[FILM]
+const plan = []; let at = 0
+for (const [a, b, fx, z0, z1, ax, beats, place] of SHOTS) { const d = beats * BEAT; plan.push({ a, b, fx, z0, z1, ax, place, d, start: at }); at += d }
+const DUR = at, total = Math.round(DUR * FPS)
+
+const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.src = SRC
+await new Promise((r, j) => { v.onloadeddata = r; v.onerror = () => j(new Error('source video missing')) })
+const cv = document.createElement('canvas'); cv.width = W; cv.height = H; document.body.append(cv)
+const ctx = cv.getContext('2d')
+const seek = (t) => new Promise((r) => { v.onseeked = () => r(); v.currentTime = t; setTimeout(r, 3000) })
+const sm = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x) }
+
+async function frame(t) {
+  const s = plan.findLast((p) => t >= p.start - 1e-6) || plan[0], u = (t - s.start) / s.d
+  await seek(Math.min(s.b - 0.02, s.a + u * (s.b - s.a)) + 0.5 / 59.94)
+  const sw = v.videoWidth, sh = v.videoHeight, z = s.z0 + (s.z1 - s.z0) * u
+  let cw, ch, cx, cy
+  if (tall) { ch = sh; cw = ch * W / H; cx = Math.min(sw - cw, Math.max(0, s.fx * sw - cw / 2)); cy = (sh - ch) / 2 }
+  else { cw = sw / z; ch = sh / z; cx = (sw - cw) * s.ax; cy = (sh - ch) / 2 }
+  // the source is graded dark and flat; lift it a little
+  ctx.filter = 'brightness(1.08) contrast(1.1) saturate(1.08)'
+  if (s.place) place(s.place, sw, sh, z / s.z0)
+  else ctx.drawImage(v, cx, cy, cw, ch, 0, 0, W, H)
+  ctx.filter = 'none'
+  const fade = FILM === 'intro' ? sm(t / 0.5) : sm(t / 0.5) * sm((DUR - t) / 0.6)
+  if (fade < 1) { ctx.fillStyle = `rgba(0,0,0,${1 - fade})`; ctx.fillRect(0, 0, W, H) }
+}
+window.frame = frame
+
+/** Draws the whole source frame at a set place (car = the car's centre across the source, 0..1), black elsewhere. */
+function place(p, sw, sh, push) {
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H)
+  const fadeTo = (x0, y0, x1, y1) => { const g = ctx.createLinearGradient(x0, y0, x1, y1); g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)'); return g }
+  if (!tall) {
+    const dw = W * push, dh = H * push, dx = p.wide.x * W - p.car * dw, dy = (H - dh) / 2
+    ctx.drawImage(v, 0, 0, sw, sh, dx, dy, dw, dh)
+    ctx.filter = 'none'
+    ctx.fillStyle = fadeTo(dx, 0, dx + 0.24 * W, 0); ctx.fillRect(dx, 0, 0.24 * W, H)
+  } else {
+    const k = (W / (p.tall.width * sw)) * push, dw = sw * k, dh = sh * k, dx = W / 2 - p.car * dw, dy = p.tall.y * H
+    ctx.drawImage(v, 0, 0, sw, sh, dx, dy, dw, dh)
+    ctx.filter = 'none'
+    ctx.fillStyle = fadeTo(0, dy, 0, dy + 0.08 * H); ctx.fillRect(0, dy, W, 0.08 * H)
+    ctx.fillStyle = fadeTo(0, dy + dh, 0, dy + dh - 0.2 * H); ctx.fillRect(0, dy + dh - 0.2 * H, W, 0.2 * H)
+  }
+}
+
+const save = (name, blob) => fetch('/__film?name=' + name, { method: 'POST', body: blob }).then((r) => { if (!r.ok) throw new Error('save ' + name) })
+async function run() {
+  const samples = []; let avcC, err
+  const enc = new VideoEncoder({ output: (c, m) => { if (m?.decoderConfig?.description) avcC = new Uint8Array(m.decoderConfig.description); const b = new Uint8Array(c.byteLength); c.copyTo(b); samples.push({ b, key: c.type === 'key' }) }, error: (e) => { err = e } })
+  enc.configure({ codec: 'avc1.42E028', width: W, height: H, bitrate: (tall ? 3 : 5) * 1e6, bitrateMode: 'variable', framerate: FPS, latencyMode: 'quality', avc: { format: 'avc' } })
+  const posterAt = FILM === 'intro' ? 0.6 : 2.8, name = `${FILM}-${tall ? 'tall' : 'wide'}`
+  for (let i = 0; i < total; i++) {
+    const t = i / FPS; await frame(t)
+    if (Math.abs(t - posterAt) < 0.5 / FPS) await save(FILM + (tall ? '-tall-poster' : '-poster') + '.webp', await new Promise((r) => cv.toBlob(r, 'image/webp', 0.86)))
+    const vf = new VideoFrame(cv, { timestamp: Math.round(i * 1e6 / FPS), duration: Math.round(1e6 / FPS) })
+    enc.encode(vf, { keyFrame: i % FPS === 0 }); vf.close()
+    if (err) throw err
+    window.progress = { frame: i + 1, total }; document.title = `${name} ${i + 1}/${total}`
+  }
+  await enc.flush(); enc.close()
+  const blob = mp4(samples, avcC, W, H, FPS); await save(name + '.mp4', blob)
+  window.progress = { ...window.progress, done: true, mb: +(blob.size / 1e6).toFixed(2), dur: DUR }
+}
+if (q.has('t')) { await frame(+q.get('t')); window.progress = { preview: true, dur: DUR } }
+else if (q.has('go')) run().catch((e) => { window.progress = { error: String(e?.message || e) } })
+</script>
