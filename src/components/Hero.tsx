@@ -100,7 +100,6 @@ export function Hero({ go }: { go: (id: string) => void }) {
         </button>
         <SoundChip onTurnOn={soundOn} />
       </div>
-      <p className="film-label">{INTRO.label}</p>
       <a className="scroll-cue" inert={intro} href="#form" onClick={(e) => { e.preventDefault(); go('machine') }}>
         <span>Scroll</span><i aria-hidden="true" />
       </a>

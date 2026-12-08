@@ -5,8 +5,6 @@
  * archive/render-films/, made by scripts/films/render.html.
  */
 export type Film = {
-  /** Small caption shown over the film. */
-  label: string
   wide: { webm?: string; mp4: string; poster: string }
   tall: { webm?: string; mp4: string; poster: string }
 }
@@ -41,13 +39,11 @@ export const COLLECTION_PHOTOS = {
 export const FOOTAGE = { by: 'CALI_ MEDIA _', url: 'https://www.pexels.com/video/30678639/' }
 
 export const INTRO: Film = {
-  label: 'Footage: CALI_ MEDIA _ / Pexels',
   wide: { mp4: M + 'intro-wide.mp4', poster: M + 'intro-end.webp' },
   tall: { mp4: M + 'intro-tall.mp4', poster: M + 'intro-tall-end.webp' },
 }
 
 export const FINALE: Film = {
-  label: 'Footage: CALI_ MEDIA _ / Pexels',
   wide: { mp4: M + 'finale-wide.mp4', poster: M + 'finale-poster.webp' },
   tall: { mp4: M + 'finale-tall.mp4', poster: M + 'finale-tall-poster.webp' },
 }

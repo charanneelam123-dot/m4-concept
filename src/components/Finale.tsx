@@ -70,7 +70,6 @@ export function Finale({ reduced, go }: { reduced: boolean; go: (id: string) => 
         </div>
       </div>
       <div className="hero__controls"><SoundChip /></div>
-      <p className="film-label">{FINALE.label}</p>
     </section>
   )
 }
