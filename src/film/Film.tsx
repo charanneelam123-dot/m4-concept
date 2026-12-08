@@ -15,6 +15,8 @@ const MOVES: { to: Chapter; at: number; duration: number }[] = [
   { to: 'closing', at: 5.75, duration: 1.1 },
 ]
 const END = 7.2
+/** Closest the free orbit may come: at this distance the lens clears the bodywork from every side. */
+const SAFE_ZOOM = 0.72
 
 const NOTES: { id: string; title: string; text: string; at: [number, number, number]; below?: boolean }[] = [
   { id: 'wheel', title: 'Wheels', text: 'Fine dark spokes, red calipers behind.', at: [0.93, 0.1, 1.56], below: true },
@@ -132,12 +134,19 @@ export function Film({ reduced, mount, chapter, onChapter, goRef, paint, setPain
   }
   const nudge = (daz: number, del: number, duration = 0.35) => {
     aim.current = { az: aim.current.az + daz, el: gsap.utils.clamp(-6, 30, aim.current.el + del) }
-    orbit(aim.current.az, aim.current.el, duration)
+    // a close view aims at one part of the car: turning around that point would swing the lens through the body,
+    // so the first turn hands the aim back to the middle and steps the camera out to a safe orbit
+    const u = rig.user
+    const close = u.lx || u.ly || u.lz || u.zoom < SAFE_ZOOM
+    orbit(aim.current.az, aim.current.el, close ? 0.7 : duration, close ? { lx: 0, ly: 0, lz: 0, zoom: Math.max(u.zoom, SAFE_ZOOM) } : {})
+    if (close) setZoom((z) => Math.max(z, SAFE_ZOOM))
     setAz(Math.round(aim.current.az))
     setView(null)
   }
   const zoomBy = (k: number) => {
-    const z = gsap.utils.clamp(0.4, 1.3, zoom * k)
+    const u = rig.user
+    const min = u.lx || u.ly || u.lz ? 0.4 : SAFE_ZOOM // close views keep their own framing
+    const z = gsap.utils.clamp(min, 1.3, zoom * k)
     setZoom(z)
     gsap.to(rig.user, { zoom: z, duration: reduced ? 0 : 0.6, ease: 'power3.out', onUpdate: draw })
   }
@@ -197,8 +206,7 @@ export function Film({ reduced, mount, chapter, onChapter, goRef, paint, setPain
         )}
 
         {section('form', 'h-form', <>
-          <p className="eyebrow" data-in>The machine</p>
-          <h2 id="h-form" className="display" data-in>Performance<br />without compromise.</h2>
+          <h2 id="h-form" className="display" data-in>A long bonnet<br />for a long engine.</h2>
           <ul className="notes">
             {NOTES.map((n) => (
               <li key={n.id} data-in className={`note note--${n.id}${n.below ? ' note--below' : ''}`}>
@@ -223,8 +231,7 @@ export function Film({ reduced, mount, chapter, onChapter, goRef, paint, setPain
         )}
 
         {section('studio', 'h-studio', <>
-          <p className="eyebrow" data-in>360° explorer</p>
-          <h2 id="h-studio" data-in>Walk around it.</h2>
+          <h2 id="h-studio" className="display" data-in>Walk around it.</h2>
           {status !== 'failed' && (
             <div
               className="orbit" data-in role="slider" tabIndex={0}
@@ -237,7 +244,7 @@ export function Film({ reduced, mount, chapter, onChapter, goRef, paint, setPain
           {status !== 'failed' && (
             <div className="panel" data-in>
               <fieldset className="paints">
-                <legend>Paint</legend>
+                <legend>Paint <span className="paints__name">{PAINTS.find((p) => p.id === paint)!.name}</span></legend>
                 <div className="row">
                   {PAINTS.map((p) => (
                     <button key={p.id} type="button" className="paint" aria-pressed={paint === p.id} onClick={() => setPaint(p.id)}>
@@ -252,14 +259,14 @@ export function Film({ reduced, mount, chapter, onChapter, goRef, paint, setPain
                   {VIEWS.map((v) => (
                     <button key={v.id} type="button" className="view" aria-pressed={view === v.id} onClick={() => showView(v.id)}>{v.name}</button>
                   ))}
-                  <button type="button" className="view view--reset" onClick={reset}>Reset</button>
                 </div>
               </fieldset>
               <fieldset className="zoom">
                 <legend>Zoom</legend>
                 <div className="row">
-                  <button type="button" className="view" onClick={() => zoomBy(1 / 1.2)} disabled={zoom <= 0.4} aria-label="Zoom in">+</button>
+                  <button type="button" className="view" onClick={() => zoomBy(1 / 1.2)} disabled={zoom <= (view === 'wheel' || view === 'lights' ? 0.4 : SAFE_ZOOM)} aria-label="Zoom in">+</button>
                   <button type="button" className="view" onClick={() => zoomBy(1.2)} disabled={zoom >= 1.3} aria-label="Zoom out">−</button>
+                  <button type="button" className="view view--reset" onClick={reset}>Reset</button>
                 </div>
               </fieldset>
               <p className="hint">Drag to turn, or use the arrow keys and + / −. Colours are illustrative, not factory paints.</p>

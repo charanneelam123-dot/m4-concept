@@ -3,6 +3,7 @@ import { gsap, useGSAP } from '../lib/motion'
 import { FINALE, MUSIC } from '../config/media'
 import { filmMusic } from '../lib/filmMusic'
 import { SoundChip } from './SoundChip'
+import { savedBuild } from './Configurator'
 
 /** Closing film. It only loads when the section is near, and only plays while visible. */
 export function Finale({ reduced, go }: { reduced: boolean; go: (id: string) => void }) {
@@ -11,6 +12,13 @@ export function Finale({ reduced, go }: { reduced: boolean; go: (id: string) => 
   const [near, setNear] = useState(false)
   const [tall] = useState(() => window.matchMedia('(max-aspect-ratio: 1/1)').matches)
   const src = tall ? FINALE.tall : FINALE.wide
+  // the ending names the car the visitor built, if they saved one
+  const [build, setBuild] = useState(savedBuild)
+  useEffect(() => {
+    const on = () => setBuild(savedBuild())
+    window.addEventListener('m4:saved', on)
+    return () => window.removeEventListener('m4:saved', on)
+  }, [])
 
   useEffect(() => {
     const io = new IntersectionObserver(([e]) => {
@@ -50,8 +58,14 @@ export function Finale({ reduced, go }: { reduced: boolean; go: (id: string) => 
       <div className="finale__shade" aria-hidden="true" />
       <div className="finale__copy">
         <h2 id="h-finale" className="display display--xl" data-fin>The road<br />is yours.</h2>
+        {build && (
+          <p className="finale__build" data-fin>
+            <i style={{ background: build.swatch }} aria-hidden="true" />
+            Your M4: {build.paint}, {build.wheel.toLowerCase()} wheels. <strong>{build.total}</strong>
+          </p>
+        )}
         <div className="hero__ctas" data-fin>
-          <button type="button" className="btn btn--solid magnetic" onClick={() => go('configurator')}>Configure yours</button>
+          <button type="button" className="btn btn--solid magnetic" onClick={() => go('configurator')}>{build ? 'Open your build' : 'Spec yours'}</button>
           <button type="button" className="btn magnetic" onClick={() => { go('top'); window.dispatchEvent(new Event('m4:replay')) }}>Watch the film again</button>
         </div>
       </div>

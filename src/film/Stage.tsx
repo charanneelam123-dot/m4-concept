@@ -92,7 +92,7 @@ export function Floor({ pool: withPool = true }: { pool?: boolean }) {
     <group rotation-x={-Math.PI / 2}>
       {withPool && <mesh renderOrder={-3} position-z={-0.004}>
         <planeGeometry args={[17, 17]} />
-        <meshBasicMaterial map={pool} color="#3a3d44" transparent opacity={0.55} depthWrite={false} toneMapped={false} />
+        <meshBasicMaterial map={pool} color="#4c515b" transparent opacity={0.7} depthWrite={false} toneMapped={false} />
       </mesh>}
       <mesh renderOrder={-2} position-z={0.002}>
         <planeGeometry args={[4.8, 7.2]} />
@@ -108,6 +108,8 @@ const HULL = [
   [0.5, 1.36, 0.1], [0.5, 1.39, -0.7], [1.0, 0.95, 0.62],
 ].flatMap(([x, y, z]) => [new THREE.Vector3(x, y, z), new THREE.Vector3(-x, y, z)])
 const CENTER = new THREE.Vector3(0, 0.6, 0)
+/** Half-extents of a shell a little larger than the body, centred on CENTER. */
+const SHELL = new THREE.Vector3(1.6, 1.4, 3.1)
 
 function Rig() {
   const { camera, scene, size } = useThree()
@@ -153,6 +155,10 @@ function Rig() {
     const zoom = 1 + (user.zoom - 1) * w
     t.look.set(user.lx * w, user.ly * w, user.lz * w).add(CENTER)
     cam.position.copy(t.look).addScaledVector(f, -dist * intro.pull * zoom)
+    // last guard against the lens ever entering the car: keep it outside an ellipsoid round the body
+    v.copy(cam.position).sub(CENTER)
+    const inside = Math.hypot(v.x / SHELL.x, v.y / SHELL.y, v.z / SHELL.z)
+    if (inside < 1) cam.position.copy(CENTER).addScaledVector(v, 1 / Math.max(inside, 0.05))
     cam.up.set(0, 1, 0)
     cam.lookAt(t.look)
     const W = size.width
@@ -215,6 +221,9 @@ export function Lights() {
       <Softbox power={7} color="#fffaf3" at={[0, 7, 0.6]} size={[7, 12]} feather={0.5} />
       <Softbox power={3} color="#fff8ee" at={[9, 3.4, 0]} size={[26, 5]} feather={0.5} />
       <Softbox power={3} color="#f7f9fc" at={[-9, 3.4, 0]} size={[26, 5]} feather={0.5} />
+      {/* kickers low at each end: a cool edge along the shoulders and roof, so even black paint keeps its outline */}
+      <Softbox power={4.5} color="#dbe9ff" at={[0, 2.2, -11]} size={[18, 3]} feather={0.5} />
+      <Softbox power={3} color="#fff3e6" at={[0, 2.2, 11]} size={[18, 3]} feather={0.5} />
     </Environment>
   )
 }

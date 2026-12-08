@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { gsap, useGSAP } from '../lib/motion'
+import { gsap, ScrollTrigger, useGSAP } from '../lib/motion'
 import { SPECS, SPEC_SOURCE } from '../config/specs'
 
 const START = 135 // gauge sweep, degrees, clockwise from the positive x axis
@@ -66,24 +66,40 @@ const STATS = [
   { value: SPECS.hp, unit: 'hp', label: 'Horsepower' },
   { value: SPECS.torque, unit: 'lb-ft', label: 'Torque' },
   { value: SPECS.zeroSixty, unit: 's', label: '0–60 mph', digits: 1 },
-  { value: SPECS.topSpeed, unit: 'mph', label: `Top speed, limited (${SPECS.topSpeedPack} mph with M Driver’s Package)` },
+  { value: SPECS.topSpeed, unit: 'mph', label: 'Top speed', note: `Limited. ${SPECS.topSpeedPack} mph with the M Driver’s Package.` },
 ]
+
+/** Speed through the run as a share of 60 mph: quickest off the line, easing as the gears get longer. */
+const pace = (x: number) => 1 - Math.pow(1 - x, 1.8)
 
 export function Performance({ reduced }: { reduced: boolean }) {
   const root = useRef<HTMLElement>(null)
+  const runRef = useRef<() => void>(() => {})
 
   useGSAP(() => {
     const nums = gsap.utils.toArray<HTMLElement>('[data-count]', root.current)
-    const speedo = root.current!.querySelector('[data-gauge="speed"]')!
-    const tacho = root.current!.querySelector('[data-gauge="rpm"]')!
+    const clock = root.current!.querySelector<HTMLElement>('[data-clock]')!
+    const speed = root.current!.querySelector<HTMLElement>('[data-speed]')!
+    const fill = root.current!.querySelector<HTMLElement>('[data-fill]')!
+    const show = (t: number) => {
+      const v = 60 * pace(t / SPECS.zeroSixty)
+      clock.textContent = t.toFixed(1)
+      speed.textContent = String(Math.round(v))
+      fill.style.transform = `scaleX(${v / 60})`
+    }
     const finish = () => {
       nums.forEach((n) => { n.textContent = Number(n.dataset.count).toFixed(Number(n.dataset.digits ?? 0)) })
-      setGauge(speedo, 200, SPECS.topSpeed)
-      setGauge(tacho, 8000, 7200)
+      show(SPECS.zeroSixty)
     }
+    // the run takes exactly as long as the car does: 3.4 real seconds
+    const run = () => {
+      const o = { t: 0 }
+      show(0)
+      gsap.to(o, { t: SPECS.zeroSixty, duration: SPECS.zeroSixty, ease: 'none', overwrite: true, onUpdate: () => show(o.t) })
+    }
+    runRef.current = reduced ? () => show(SPECS.zeroSixty) : run
     if (reduced) { finish(); return }
-    setGauge(speedo, 200, 0)
-    setGauge(tacho, 8000, 0)
+    show(0)
     const tl = gsap.timeline({ scrollTrigger: { trigger: root.current, start: 'top 62%', once: true } })
     nums.forEach((n, i) => {
       const o = { v: 0 }
@@ -91,34 +107,38 @@ export function Performance({ reduced }: { reduced: boolean }) {
       const digits = Number(n.dataset.digits ?? 0)
       tl.to(o, { v: to, duration: 1.8, ease: 'power3.out', onUpdate: () => { n.textContent = o.v.toFixed(digits) } }, i * 0.12)
     })
-    const s = { v: 0 }
-    tl.to(s, { v: SPECS.topSpeed, duration: 2.2, ease: 'power2.inOut', onUpdate: () => setGauge(speedo, 200, s.v) }, 0.1)
-    const r = { v: 0 }
-    tl.to(r, { v: 7200, duration: 1.1, ease: 'power3.in', onUpdate: () => setGauge(tacho, 8000, r.v) }, 0.1)
-      .to(r, { v: 4200, duration: 0.5, ease: 'power2.out', onUpdate: () => setGauge(tacho, 8000, r.v) })
-      .to(r, { v: 7000, duration: 0.9, ease: 'power3.in', onUpdate: () => setGauge(tacho, 8000, r.v) })
+    ScrollTrigger.create({ trigger: '.run', start: 'top 75%', once: true, onEnter: run })
     gsap.from('[data-rise]', { opacity: 0, y: 40, duration: 1.1, stagger: 0.08, scrollTrigger: { trigger: root.current, start: 'top 70%', once: true } })
   }, { scope: root, dependencies: [reduced] })
 
   return (
     <section id="performance" ref={root} className="perf" aria-labelledby="h-perf">
       <div className="perf__head">
-        <p className="eyebrow" data-rise>Performance</p>
-        <h2 id="h-perf" className="display" data-rise>Numbers that<br />mean business.</h2>
+        <h2 id="h-perf" className="display" data-rise>Twin turbos.<br />Six in a row.</h2>
       </div>
 
-      <div className="perf__dash">
-        <Gauge id="speed" max={200} major={20} unit="mph" label={`Speedometer showing the ${SPECS.topSpeed} mph limited top speed`} />
-        <dl className="perf__stats">
-          {STATS.map((s) => (
-            <div key={s.label} className="stat" data-rise>
-              <dt>{s.label}</dt>
-              <dd><span data-count={s.value} data-digits={s.digits ?? 0}>{s.value}</span><small>{s.unit}</small></dd>
-            </div>
-          ))}
-        </dl>
-        <Gauge id="rpm" max={8000} major={1000} redFrom={7200} unit="rpm" label="Tachometer sweeping to the 7,200 rpm redline" />
-      </div>
+      <dl className="perf__stats">
+        {STATS.map((s) => (
+          <div key={s.label} className="stat" data-rise>
+            <dt>{s.label}</dt>
+            <dd><span data-count={s.value} data-digits={s.digits ?? 0}>{s.value}</span><small>{s.unit}</small></dd>
+            {s.note && <dd className="stat__note">{s.note}</dd>}
+          </div>
+        ))}
+      </dl>
+
+      <figure className="run" data-rise>
+        <figcaption>Standstill to 60 mph, in real time</figcaption>
+        <div className="run__read">
+          <p className="run__clock"><span data-clock>0.0</span><small>s</small></p>
+          <p className="run__speed"><span data-speed>0</span><small>mph</small></p>
+        </div>
+        <div className="run__track" aria-hidden="true">
+          <i data-fill />
+          <ol><li>0</li><li>20</li><li>40</li><li>60</li></ol>
+        </div>
+        <button type="button" className="btn" onClick={() => runRef.current()}>Run it again</button>
+      </figure>
 
       <dl className="perf__drive" data-rise>
         <div><dt>Engine</dt><dd>{SPECS.engine}</dd></div>
@@ -126,7 +146,7 @@ export function Performance({ reduced }: { reduced: boolean }) {
         <div><dt>Drivetrain</dt><dd>{SPECS.drivetrain}</dd></div>
       </dl>
       <p className="source">
-        Figures for the {SPEC_SOURCE.model}, from the <a href={SPEC_SOURCE.url}>{SPEC_SOURCE.name}</a>. The tachometer redline marking is illustrative.
+        Figures for the {SPEC_SOURCE.model}, from the <a href={SPEC_SOURCE.url}>{SPEC_SOURCE.name}</a>. The run is paced to the published 0–60 time; the curve in between is illustrative.
       </p>
     </section>
   )

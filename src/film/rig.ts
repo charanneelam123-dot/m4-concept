@@ -26,7 +26,7 @@ export const POSES: Record<'wide' | 'tall', Record<Chapter, Pose>> = {
   },
   tall: {
     arrival: { az: 34, el: 8, l: 0.03, r: 0.97, t: 0.32, b: 0.76 },
-    form: { az: 90, el: 3, l: 0.02, r: 0.98, t: 0.3, b: 0.6 },
+    form: { az: 62, el: 7, l: 0.02, r: 0.98, t: 0.28, b: 0.62 }, // a ¾ view fills a tall frame better than a flat profile
     presence: { az: 150, el: 9, l: 0.03, r: 0.97, t: 0.36, b: 0.82 },
     studio: { az: 324, el: 9, l: 0.04, r: 0.96, t: 0.2, b: 0.64 },
     closing: { az: 360, el: 4, l: 0.08, r: 0.92, t: 0.4, b: 0.82 },

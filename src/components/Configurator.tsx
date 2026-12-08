@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type PointerEvent } from 'react'
 import { PAINTS, type PaintId } from '../film/rig'
 import { FailGuard, webgl } from '../film/FailGuard'
 import type { ConfigView } from '../film/ConfigStage'
@@ -53,7 +53,24 @@ function read(): Config {
   } catch { /* bad link or storage */ }
   return DEFAULT
 }
-const usd = (n: number) => n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
+/** The build saved on this device, if any: the finale ends on it. */
+export function savedBuild() {
+  try {
+    const raw = localStorage.getItem(KEY)
+    if (!raw) return null
+    const c = JSON.parse(raw) as Partial<Config>
+    const paint = PAINTS.find((p) => p.id === c.paint)
+    const wheel = WHEELS.find((w) => w.id === c.wheel)
+    if (!paint || !wheel) return null
+    const seat = UPHOLSTERY.find((u) => u.id === c.seat) ?? UPHOLSTERY[0]
+    const caliper = CALIPERS.find((k) => k.id === c.caliper) ?? CALIPERS[0]
+    const packs = PACKS.filter((k) => Array.isArray(c.packs) && c.packs.includes(k.id))
+    const total = BASE + PAINT_PRICE[paint.id] + wheel.price + seat.price + caliper.price + packs.reduce((a, k) => a + k.price, 0)
+    return { paint: paint.name, swatch: paint.swatch, wheel: wheel.name, total: usd(total) }
+  } catch { return null }
+}
+function usd(n: number) { return n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }) }
+const plus = (n: number) => (n ? `+${usd(n)}` : 'Included')
 
 /** Side view drawn for this page, recoloured live. Not a photograph. */
 function Profile({ paint, wheel, caliper, carbon }: { paint: string; wheel: string; caliper: string; carbon: boolean }) {
@@ -109,44 +126,70 @@ function Profile({ paint, wheel, caliper, carbon }: { paint: string; wheel: stri
   )
 }
 
-export function Configurator({ paint, onPaint, go, reduced }: { paint: PaintId; onPaint: (p: PaintId) => void; go: (id: string) => void; reduced: boolean }) {
-  const [angle, setAngle] = useState<ConfigView>('side')
+/** A seat in the chosen upholstery: the exterior views cannot show it. */
+function Seat({ seat }: { seat: string }) {
+  const [main, accent] = { black: ['#1b1b1d', '#2c2c2f'], blue: ['#1b1b1d', '#1d5d99'], red: ['#3a1013', '#a3242b'] }[seat] ?? ['#1b1b1d', '#2c2c2f']
+  return (
+    <svg viewBox="0 0 80 96" className="seat" role="img" aria-label="Seat preview in the chosen upholstery">
+      <path d="M22 6 Q40 0 58 6 L60 30 Q62 36 56 40 L54 58 L26 58 L24 40 Q18 36 20 30 Z" fill={main} stroke={accent} strokeWidth="3" />
+      <path d="M33 18 Q40 15 47 18 L46 52 L34 52 Z" fill={accent} opacity="0.85" />
+      <path d="M18 60 Q40 54 62 60 L66 84 Q40 92 14 84 Z" fill={main} stroke={accent} strokeWidth="3" />
+      <path d="M30 63 Q40 60 50 63 L51 80 Q40 83 29 80 Z" fill={accent} opacity="0.85" />
+    </svg>
+  )
+}
+
+export function Configurator({ paint, onPaint, reduced }: { paint: PaintId; onPaint: (p: PaintId) => void; reduced: boolean }) {
+  const [angle, setAngle] = useState<{ id: ConfigView; n: number }>({ id: 'side', n: 0 }) // n: pressing an angle again after a drag swings back
+  const [turned, setTurned] = useState(false) // dragged away from the chosen angle
   const [cfg, setCfg] = useState<Config>(() => ({ ...read() }))
-  const [saved, setSaved] = useState('')
+  const [saved, setSaved] = useState<{ note: string; url: string } | null>(null)
+  const [delta, setDelta] = useState<{ n: number; key: number } | null>(null)
 
   // the 3D car follows the configurator's paint, and the configurator follows the studio's
   useEffect(() => { onPaint(cfg.paint) }, []) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (paint !== cfg.paint) setCfg((c) => ({ ...c, paint })) }, [paint]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const set = (patch: Partial<Config>) => {
-    setCfg((c) => ({ ...c, ...patch }))
-    if (patch.paint) onPaint(patch.paint)
-    setSaved('')
-  }
-  const togglePack = (id: string) => set({ packs: cfg.packs.includes(id) ? cfg.packs.filter((p) => p !== id) : [...cfg.packs, id] })
-
-  const lines = useMemo(() => {
-    const p = PAINTS.find((x) => x.id === cfg.paint)!
-    const w = WHEELS.find((x) => x.id === cfg.wheel)!
-    const s = UPHOLSTERY.find((x) => x.id === cfg.seat)!
-    const c = CALIPERS.find((x) => x.id === cfg.caliper)!
+  const lines = (c: Config) => {
+    const p = PAINTS.find((x) => x.id === c.paint)!
+    const w = WHEELS.find((x) => x.id === c.wheel)!
+    const s = UPHOLSTERY.find((x) => x.id === c.seat)!
+    const k = CALIPERS.find((x) => x.id === c.caliper)!
     return [
       { label: 'M4 Competition xDrive Coupé', value: BASE },
       { label: `Paint: ${p.name}`, value: PAINT_PRICE[p.id] },
       { label: `Wheels: ${w.name}`, value: w.price },
       { label: `Upholstery: ${s.name}`, value: s.price },
-      { label: `Brake calipers: ${c.name}`, value: c.price },
-      ...PACKS.filter((k) => cfg.packs.includes(k.id)).map((k) => ({ label: k.name, value: k.price })),
+      { label: `Brake calipers: ${k.name}`, value: k.price },
+      ...PACKS.filter((x) => c.packs.includes(x.id)).map((x) => ({ label: x.name, value: x.price })),
     ]
-  }, [cfg])
-  const total = lines.reduce((a, l) => a + l.value, 0)
+  }
+  const sum = (c: Config) => lines(c).reduce((a, l) => a + l.value, 0)
+  const list = useMemo(() => lines(cfg), [cfg]) // eslint-disable-line react-hooks/exhaustive-deps
+  const total = sum(cfg)
+
+  const set = (patch: Partial<Config>) => {
+    const next = { ...cfg, ...patch }
+    const d = sum(next) - total
+    if (d) setDelta({ n: d, key: Date.now() })
+    setCfg(next)
+    if (patch.paint) onPaint(patch.paint)
+    setSaved(null)
+  }
+  const togglePack = (id: string) => set({ packs: cfg.packs.includes(id) ? cfg.packs.filter((p) => p !== id) : [...cfg.packs, id] })
 
   const save = async () => {
     const json = JSON.stringify(cfg)
     try { localStorage.setItem(KEY, json) } catch { /* storage off */ }
+    window.dispatchEvent(new Event('m4:saved'))
     const url = `${location.origin}${location.pathname}#build=${btoa(json)}`
-    try { await navigator.clipboard.writeText(url); setSaved('Saved on this device. Link copied.') }
-    catch { setSaved('Saved on this device.') }
+    // phones get the share sheet; elsewhere the link is copied, and always shown, so it is never lost
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+      try { await navigator.share({ title: 'My M4 Competition build', url }); setSaved({ note: 'Saved on this device and shared.', url }); return }
+      catch { /* closed the sheet: fall through to the link */ }
+    }
+    try { await navigator.clipboard.writeText(url); setSaved({ note: 'Saved on this device. Link copied.', url }) }
+    catch { setSaved({ note: 'Saved on this device. Copy the link to share it.', url }) }
   }
   const reset = () => { set({ ...DEFAULT }); onPaint(DEFAULT.paint) }
 
@@ -167,12 +210,31 @@ export function Configurator({ paint, onPaint, go, reduced }: { paint: PaintId; 
   const onLive = useMemo(() => () => setLive(true), [])
   const onFail = useMemo(() => () => { setFailed(true); setLive(false) }, [])
 
+  // drag the car round; vertical touch movement stays with the page
+  const spin = useRef<((deg: number) => void) | null>(null)
+  const drag = useRef<number | null>(null)
+  const onDown = (e: PointerEvent<HTMLDivElement>) => { if (live && e.button === 0) { drag.current = e.clientX; e.currentTarget.setPointerCapture(e.pointerId) } }
+  const onMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (drag.current === null || !spin.current) return
+    const dx = e.clientX - drag.current
+    drag.current = e.clientX
+    if (dx) { spin.current(-dx * 0.45); setTurned(true) }
+  }
+  const onUp = () => { drag.current = null }
+  const pick = (id: ConfigView) => { setAngle((a) => ({ id, n: a.n + 1 })); setTurned(false) }
+
+  const swatch = (on: boolean, color: string, name: string, price: number, onClick: () => void) => (
+    <button key={name} type="button" className="swatch" aria-pressed={on} onClick={onClick}>
+      <i style={{ background: color }} /><span>{name}<small>{plus(price)}</small></span>
+    </button>
+  )
+
   return (
     <section id="configurator" className="config" aria-labelledby="h-config">
       <div className="config__stage">
-        <p className="eyebrow">Configurator</p>
-        <h2 id="h-config" className="display">Make it yours.</h2>
-        <div ref={view} className={`config__view${live ? ' is-live' : ''}`}>
+        <h2 id="h-config" className="display">Spec your M4.</h2>
+        <div ref={view} className={`config__view${live ? ' is-live' : ''}`}
+          onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
           {/* the drawing stands in until the 3D car is ready, and stays if WebGL is not available */}
           <Profile paint={paintHex} wheel={WHEELS.find((w) => w.id === cfg.wheel)!.color}
             caliper={CALIPERS.find((c) => c.id === cfg.caliper)!.color} carbon={cfg.packs.includes('carbon')} />
@@ -180,7 +242,7 @@ export function Configurator({ paint, onPaint, go, reduced }: { paint: PaintId; 
             // outside the canvas too: a chunk that will not load, or a canvas that cannot start, leaves the drawing
             <FailGuard onError={onFail}>
               <Suspense fallback={null}>
-                <ConfigStage look={{ paint: cfg.paint, wheel: cfg.wheel, caliper: cfg.caliper, seat: cfg.seat, carbon: cfg.packs.includes('carbon') }} view={angle} instant={reduced} onReady={onLive} onError={onFail} />
+                <ConfigStage look={{ paint: cfg.paint, wheel: cfg.wheel, caliper: cfg.caliper, seat: cfg.seat, carbon: cfg.packs.includes('carbon') }} view={angle.id} shot={angle.n} instant={reduced} spin={spin} onReady={onLive} onError={onFail} />
               </Suspense>
             </FailGuard>
           )}
@@ -188,53 +250,30 @@ export function Configurator({ paint, onPaint, go, reduced }: { paint: PaintId; 
         {live && (
           <div className="config__angles" role="group" aria-label="View the car from">
             {ANGLES.map((a) => (
-              <button key={a.id} type="button" className="view" aria-pressed={angle === a.id} onClick={() => setAngle(a.id)}>{a.name}</button>
+              <button key={a.id} type="button" className="view" aria-pressed={!turned && angle.id === a.id} onClick={() => pick(a.id)}>{a.name}</button>
             ))}
+            <span className="config__hint">Drag the car to turn it</span>
           </div>
         )}
-        <button type="button" className="btn magnetic" onClick={() => go('explore')}>See the paint on the 3D car</button>
       </div>
 
       <div className="config__panel">
         <fieldset>
           <legend>Exterior paint</legend>
-          <div className="row">
-            {PAINTS.map((p) => (
-              <button key={p.id} type="button" className="swatch" aria-pressed={cfg.paint === p.id} onClick={() => set({ paint: p.id })}>
-                <i style={{ background: p.swatch }} />{p.name}
-              </button>
-            ))}
-          </div>
+          <div className="row">{PAINTS.map((p) => swatch(cfg.paint === p.id, p.swatch, p.name, PAINT_PRICE[p.id], () => set({ paint: p.id })))}</div>
         </fieldset>
         <fieldset>
           <legend>Wheels</legend>
-          <div className="row">
-            {WHEELS.map((w) => (
-              <button key={w.id} type="button" className="swatch" aria-pressed={cfg.wheel === w.id} onClick={() => set({ wheel: w.id })}>
-                <i style={{ background: w.color }} />{w.name}
-              </button>
-            ))}
-          </div>
+          <div className="row">{WHEELS.map((w) => swatch(cfg.wheel === w.id, w.color, w.name, w.price, () => set({ wheel: w.id })))}</div>
         </fieldset>
-        <fieldset>
+        <fieldset className="config__seats">
           <legend>Upholstery</legend>
-          <div className="row">
-            {UPHOLSTERY.map((u) => (
-              <button key={u.id} type="button" className="swatch" aria-pressed={cfg.seat === u.id} onClick={() => set({ seat: u.id })}>
-                <i style={{ background: u.swatch }} />{u.name}
-              </button>
-            ))}
-          </div>
+          <div className="row">{UPHOLSTERY.map((u) => swatch(cfg.seat === u.id, u.swatch, u.name, u.price, () => set({ seat: u.id })))}</div>
+          <Seat seat={cfg.seat} />
         </fieldset>
         <fieldset>
           <legend>Brake calipers</legend>
-          <div className="row">
-            {CALIPERS.map((c) => (
-              <button key={c.id} type="button" className="swatch" aria-pressed={cfg.caliper === c.id} onClick={() => set({ caliper: c.id })}>
-                <i style={{ background: c.color }} />{c.name}
-              </button>
-            ))}
-          </div>
+          <div className="row">{CALIPERS.map((c) => swatch(cfg.caliper === c.id, c.color, c.name, c.price, () => set({ caliper: c.id })))}</div>
         </fieldset>
         <fieldset>
           <legend>Packages</legend>
@@ -242,21 +281,34 @@ export function Configurator({ paint, onPaint, go, reduced }: { paint: PaintId; 
             <label key={k.id} className="pack">
               <input type="checkbox" checked={cfg.packs.includes(k.id)} onChange={() => togglePack(k.id)} />
               <span><strong>{k.name}</strong><small>{k.note}</small></span>
-              <em>{usd(k.price)}</em>
+              <em>+{usd(k.price)}</em>
             </label>
           ))}
         </fieldset>
 
-        <div className="summary" aria-live="polite">
+        <div className="summary">
           <h3>Your build</h3>
-          <ul>{lines.map((l) => <li key={l.label}><span>{l.label}</span><span>{l.value ? usd(l.value) : 'Included'}</span></li>)}</ul>
-          <p className="summary__total"><span>Estimated total</span><strong>{usd(total)}</strong></p>
+          <ul>{list.map((l) => <li key={l.label}><span>{l.label}</span><span>{l.value ? usd(l.value) : 'Included'}</span></li>)}</ul>
           <p className="source">Demonstration pricing for this concept. These are not BMW’s prices; check with a dealer.</p>
-          <div className="summary__actions">
-            <button type="button" className="btn btn--solid magnetic" onClick={save}>Save configuration</button>
-            <button type="button" className="btn" onClick={reset}>Reset</button>
-          </div>
-          <p className="saved" role="status">{saved}</p>
+          <button type="button" className="btn" onClick={reset}>Reset to standard</button>
+        </div>
+
+        <div className="config__bar">
+          <p className="config__total" aria-live="polite">
+            <span>Estimated total <b className="tag">Demo price</b></span>
+            <strong>{usd(total)}</strong>
+            {delta && <em key={delta.key} className={delta.n > 0 ? 'up' : 'down'}>{delta.n > 0 ? '+' : '−'}{usd(Math.abs(delta.n))}</em>}
+          </p>
+          <button type="button" className="btn btn--solid magnetic" onClick={save}>Save &amp; share</button>
+          {saved && (
+            <div className="share" role="status">
+              <p>{saved.note}</p>
+              <div className="share__row">
+                <input readOnly value={saved.url} aria-label="Link to this build" onFocus={(e) => e.currentTarget.select()} />
+                <button type="button" className="btn" onClick={() => navigator.clipboard?.writeText(saved.url).then(() => setSaved({ ...saved, note: 'Link copied.' }), () => {})}>Copy</button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </section>

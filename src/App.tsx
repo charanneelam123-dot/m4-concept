@@ -80,7 +80,7 @@ export default function App() {
         <Performance reduced={reduced} />
         <Interior reduced={reduced} />
         <EngineSound />
-        <Configurator paint={paint} onPaint={setPaint} go={go} reduced={reduced} />
+        <Configurator paint={paint} onPaint={setPaint} reduced={reduced} />
         <Collection reduced={reduced} />
         <Finale reduced={reduced} go={go} />
       </main>

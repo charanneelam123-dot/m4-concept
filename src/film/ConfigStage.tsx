@@ -25,25 +25,40 @@ export const CONFIG_VIEWS = [
 export type ConfigView = (typeof CONFIG_VIEWS)[number]['id']
 const HEIGHT = 2.1, LOOK = new THREE.Vector3(0, 0.62, 0)
 
-/** Swings the long lens round the car to the chosen view, the short way round. */
-function Orbit({ view, instant }: { view: ConfigView; instant: boolean }) {
+/** Swings the long lens round the car to the chosen view, the short way round. Dragging turns it freely. */
+function Orbit({ view, shot, instant, spin }: { view: ConfigView; shot: number; instant: boolean; spin: React.RefObject<((deg: number) => void) | null> }) {
   const camera = useThree((s) => s.camera)
+  const size = useThree((s) => s.size)
   const at = useRef({ az: -90, dist: 21 })
+  const place = useRef(() => {})
+  // the views were framed for a wide strip; a taller box (phones) steps back so the whole car still fits
+  place.current = () => {
+    const a = (at.current.az * Math.PI) / 180
+    const d = at.current.dist * Math.max(1, 2.2 / (size.width / size.height))
+    camera.position.set(d * Math.sin(a), HEIGHT * (d / 21), d * Math.cos(a))
+    camera.lookAt(LOOK)
+    redraw()
+  }
+  useEffect(() => { place.current() }, [size])
   useEffect(() => {
-    const place = () => {
-      const a = (at.current.az * Math.PI) / 180
-      const d = at.current.dist
-      camera.position.set(d * Math.sin(a), HEIGHT * (d / 21), d * Math.cos(a))
-      camera.lookAt(LOOK)
-      redraw()
+    spin.current = (deg) => {
+      gsap.killTweensOf(at.current, 'az')
+      at.current.az += deg
+      // between the fixed views the car is nearer side-on or end-on; ease the distance between them
+      const side = Math.abs(Math.sin((at.current.az * Math.PI) / 180))
+      at.current.dist = 14.5 + (21 - 14.5) * side
+      place.current()
     }
+    return () => { spin.current = null }
+  }, [spin])
+  useEffect(() => {
     const v = CONFIG_VIEWS.find((x) => x.id === view)!
     const from = at.current.az
     const to = from + ((((v.az - from) % 360) + 540) % 360) - 180
-    const t = gsap.to(at.current, { az: to, dist: v.dist, duration: instant ? 0 : 1.1, ease: 'power3.inOut', onUpdate: place })
-    place()
+    const t = gsap.to(at.current, { az: to, dist: v.dist, duration: instant ? 0 : 1.1, ease: 'power3.inOut', onUpdate: () => place.current() })
+    place.current()
     return () => { t.kill() }
-  }, [view, instant, camera])
+  }, [view, shot, instant, camera])
   return null
 }
 
@@ -138,7 +153,9 @@ function Car({ look, onReady }: { look: Look; onReady: () => void }) {
   )
 }
 
-export default function ConfigStage({ look, view, instant, onReady, onError }: { look: Look; view: ConfigView; instant: boolean; onReady: () => void; onError: () => void }) {
+export default function ConfigStage({ look, view, shot, instant, spin, onReady, onError }: {
+  look: Look; view: ConfigView; shot: number; instant: boolean; spin: React.RefObject<((deg: number) => void) | null>; onReady: () => void; onError: () => void
+}) {
   const wrap = useRef<HTMLDivElement>(null)
   const [awake, setAwake] = useState(true)
   useEffect(() => {
@@ -172,7 +189,7 @@ export default function ConfigStage({ look, view, instant, onReady, onError }: {
             <Lights />
             <Floor pool={false} />
             <Car look={look} onReady={onReady} />
-            <Orbit view={view} instant={instant} />
+            <Orbit view={view} shot={shot} instant={instant} spin={spin} />
           </Suspense>
         </FailGuard>
       </Canvas>
