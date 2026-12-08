@@ -385,6 +385,11 @@ a:hover { text-decoration-color: var(--m-light); }
 .config__3d { position: absolute; inset: -12% -4%; opacity: 0; transition: opacity 0.8s var(--ease); }
 .config__view.is-live .config__3d { opacity: 1; }
 .config__view.is-live .profile { opacity: 0; }
+/* the same framing as the canvas, so the still and the 3D car line up; it clears once the canvas has faded in */
+.config__poster { position: absolute; inset: -12% -4%; width: 108%; height: 124%; object-fit: contain; pointer-events: none; user-select: none; transition: opacity 0.3s 0.8s; }
+.config__view.is-live .config__poster { opacity: 0; }
+.config__angles { transition: opacity 0.5s var(--ease); }
+.config__angles.is-waiting { opacity: 0; }
 .config__angles { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1.25rem; margin: -0.5rem 0 1.5rem; }
 .config__hint { margin-left: auto; font-size: 0.8125rem; color: var(--ink-2); }
 /* on wide screens the car's stage fills the height beside the options, with a lit floor under the car */

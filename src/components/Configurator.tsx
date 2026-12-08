@@ -210,7 +210,7 @@ export function Configurator({ paint, onPaint, reduced }: { paint: PaintId; onPa
       if (!e.isIntersecting) return
       io.disconnect()
       if (webgl()) setNear(true); else setFailed(true)
-    }, { rootMargin: '600px 0px' })
+    }, { rootMargin: '150% 0px' })
     io.observe(view.current!)
     return () => io.disconnect()
   }, [])
@@ -242,9 +242,13 @@ export function Configurator({ paint, onPaint, reduced }: { paint: PaintId; onPa
         <h2 id="h-config" className="display">Spec your M4.</h2>
         <div ref={view} className={`config__view${live ? ' is-live' : ''}`}
           onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
-          {/* the drawing stands in until the 3D car is ready, and stays if WebGL is not available */}
-          <Profile paint={paintHex} wheel={WHEELS.find((w) => w.id === cfg.wheel)!.color}
-            caliper={CALIPERS.find((c) => c.id === cfg.caliper)!.color} carbon={cfg.packs.includes('carbon')} />
+          {/* a still of the 3D car stands in while it loads; the drawing is only for browsers without WebGL */}
+          {failed ? (
+            <Profile paint={paintHex} wheel={WHEELS.find((w) => w.id === cfg.wheel)!.color}
+              caliper={CALIPERS.find((c) => c.id === cfg.caliper)!.color} carbon={cfg.packs.includes('carbon')} />
+          ) : (
+            <img className="config__poster" src={`${import.meta.env.BASE_URL}media/config-${cfg.paint}.webp`} alt="" loading="lazy" decoding="async" />
+          )}
           {near && !failed && (
             // outside the canvas too: a chunk that will not load, or a canvas that cannot start, leaves the drawing
             <FailGuard onError={onFail}>
@@ -254,8 +258,9 @@ export function Configurator({ paint, onPaint, reduced }: { paint: PaintId; onPa
             </FailGuard>
           )}
         </div>
-        {live && (
-          <div className="config__angles" role="group" aria-label="View the car from">
+        {/* kept in the layout while the car loads, so the still and the live car sit in the same place */}
+        {!failed && (
+          <div className={`config__angles${live ? '' : ' is-waiting'}`} role="group" aria-label="View the car from" inert={!live}>
             {ANGLES.map((a) => (
               <button key={a.id} type="button" className="view" aria-pressed={!turned && angle.id === a.id} onClick={() => pick(a.id)}>{a.name}</button>
             ))}
