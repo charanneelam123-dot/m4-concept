@@ -6,6 +6,7 @@ export const LINKS = [
   { id: 'performance', label: 'Performance', section: '#performance' },
   { id: 'interior', label: 'Interior', section: '#interior' },
   { id: 'engine', label: 'Sound', section: '#engine' },
+  { id: 'specs', label: 'Specs', section: '#specs' },
   { id: 'collection', label: 'M range', section: '#collection' },
 ]
 /** Links handled inside the 3D film still need a real target, for new tabs and before the scripts run. */

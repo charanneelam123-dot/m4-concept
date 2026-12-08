@@ -45,13 +45,16 @@ export const rig = {
   notes: [] as { el: HTMLElement; at: [number, number, number] }[],
 }
 
-export type PaintId = 'black' | 'blue' | 'silver' | 'red'
+export type PaintId = 'black' | 'blue' | 'silver' | 'red' | 'green' | 'yellow' | 'white'
 /** Illustrative colours, not factory paint names. */
 export const PAINTS: { id: PaintId; name: string; swatch: string; color: string; metalness: number; roughness: number }[] = [
   { id: 'black', name: 'Metallic black', swatch: '#17181b', color: '#060709', metalness: 0.62, roughness: 0.26 },
   { id: 'blue', name: 'M blue', swatch: '#1d4f9c', color: '#0a4a94', metalness: 0.68, roughness: 0.3 },
   { id: 'silver', name: 'Silver', swatch: '#b9bdc1', color: '#a9aeb3', metalness: 0.85, roughness: 0.38 },
   { id: 'red', name: 'Racing red', swatch: '#b3141d', color: '#8e0b12', metalness: 0.6, roughness: 0.3 },
+  { id: 'green', name: 'Deep green', swatch: '#1f5a3a', color: '#0d3a22', metalness: 0.66, roughness: 0.28 },
+  { id: 'yellow', name: 'Signal yellow', swatch: '#e2b623', color: '#b8860b', metalness: 0.5, roughness: 0.3 },
+  { id: 'white', name: 'Alpine white', swatch: '#e9eaec', color: '#d9dadc', metalness: 0.2, roughness: 0.32 },
 ]
 
 /**

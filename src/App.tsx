@@ -8,6 +8,7 @@ import { Performance } from './components/Performance'
 import { Interior } from './components/Interior'
 import { EngineSound } from './components/EngineSound'
 import { Configurator } from './components/Configurator'
+import { SpecSheet } from './components/SpecSheet'
 import { Collection } from './components/Collection'
 import { Finale } from './components/Finale'
 import { Cursor } from './components/Cursor'
@@ -80,6 +81,7 @@ export default function App() {
         <Performance reduced={reduced} />
         <Interior reduced={reduced} />
         <EngineSound />
+        <SpecSheet />
         <Configurator paint={paint} onPaint={setPaint} reduced={reduced} />
         <Collection reduced={reduced} />
         <Finale reduced={reduced} go={go} />
@@ -97,7 +99,7 @@ export default function App() {
           <a href={CP.m3.url}>{CP.m3.by}</a>, M5 by <a href={CP.m5.url}>{CP.m5.by}</a>, M8 by <a href={CP.m8.url}>{CP.m8.by}</a>.
         </p>
         <p>Engine sound: a recording of an M4 by <a href={ENGINE_AUDIO.url}>{ENGINE_AUDIO.by}</a> (Freesound, via Pixabay), cut for this site.</p>
-        <p>Specifications: <a href={SPEC_SOURCE.url}>{SPEC_SOURCE.name}</a>. Prices are for demonstration only.</p>
+        <p>Specifications: <a href={SPEC_SOURCE.url}>{SPEC_SOURCE.name}</a>; M range figures from BMW Group US press releases for each model. Prices are for demonstration only.</p>
       </footer>
     </>
   )

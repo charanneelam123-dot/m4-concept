@@ -134,9 +134,9 @@ function Car({ look, onReady }: { look: Look; onReady: () => void }) {
     return () => { t.kill() }
   }, [look.paint, m])
   useEffect(() => {
-    const bronze = look.wheel === 'bronze'
-    m.rim?.color.set(bronze ? '#8a6a3a' : '#3a3c40')
-    if (m.rim) { m.rim.metalness = bronze ? 0.85 : 0.75; m.rim.roughness = bronze ? 0.3 : 0.34 }
+    const rim = { dark: ['#3a3c40', 0.75, 0.34], bronze: ['#8a6a3a', 0.85, 0.3], silver: ['#c9ccd1', 0.9, 0.22] }[look.wheel] ?? ['#3a3c40', 0.75, 0.34]
+    m.rim?.color.set(rim[0] as string)
+    if (m.rim) { m.rim.metalness = rim[1] as number; m.rim.roughness = rim[2] as number }
     m.Material_773?.color.set({ blue: '#16588e', red: '#c41d26', black: '#141414' }[look.caliper] ?? '#16588e')
     m.upholstery?.color.set({ black: '#2b2c2e', blue: '#1d4f86', red: '#7e1a1f' }[look.seat] ?? '#2b2c2e')
     redraw()

@@ -12,7 +12,7 @@ const REVEAL_AT = 10.1 // seconds, on the second big hit of the music; or three-
 
 export function Hero({ go }: { go: (id: string) => void }) {
   const video = useRef<HTMLVideoElement>(null)
-  const [tall] = useState(() => window.matchMedia('(max-aspect-ratio: 1/1)').matches)
+  const [tall, setTall] = useState(() => window.matchMedia('(max-aspect-ratio: 1/1)').matches)
   // idle: the still; loading: asked for, waiting for data
   const [state, setState] = useState<'idle' | 'loading' | 'playing' | 'paused'>('idle')
   const [intro, setIntro] = useState(false) // the headline steps aside until REVEAL_AT
@@ -21,6 +21,8 @@ export function Hero({ go }: { go: (id: string) => void }) {
   const play = () => {
     const v = video.current!
     delete v.dataset.resume
+    // the film is cut to the music: pressing Play is the gesture that lets the sound start with it
+    filmMusic.setOn(true)
     if (v.readyState) v.currentTime = 0
     setIntro(true)
     setState('loading')
@@ -66,11 +68,23 @@ export function Hero({ go }: { go: (id: string) => void }) {
     if (v.duration) v.currentTime = Math.min(REVEAL_AT, v.duration * 0.75)
     setIntro(false)
   }
+  // a rotated tablet or resized window gets the crop for its new shape; a running film is left alone
+  useEffect(() => {
+    const m = window.matchMedia('(max-aspect-ratio: 1/1)')
+    const on = () => setTall(m.matches)
+    m.addEventListener('change', on)
+    return () => m.removeEventListener('change', on)
+  }, [])
+  useEffect(() => {
+    const v = video.current!
+    if (v.paused) { v.load(); setState('idle') } // back to the new crop's still
+  }, [tall])
+
   // music locked to the film; turning it on starts the film if it is not running
   useEffect(() => filmMusic.attach(video.current!, MUSIC.intro), [])
   const soundOn = () => { if (state === 'idle') play() }
 
-  const label = { idle: 'Play film', loading: 'Loading film…', playing: 'Pause film', paused: 'Play film' }[state]
+  const label = { idle: 'Play film with sound', loading: 'Loading film…', playing: 'Pause film', paused: 'Play film' }[state]
 
   return (
     <section id="top" className={`hero${intro ? ' is-intro' : ''}`} aria-labelledby="h-top">
@@ -84,9 +98,8 @@ export function Hero({ go }: { go: (id: string) => void }) {
       <div className="hero__shade" aria-hidden="true" />
 
       <div className="hero__copy" inert={intro}>
-        <p className="eyebrow">M4 Competition xDrive Coupé</p>
         <h1 id="h-top" tabIndex={-1}>Engineered<br />to thrill.</h1>
-        <p className="hero__sub">M4 Competition. Uncompromising performance.</p>
+        <p className="hero__sub">M4 Competition xDrive Coupé. Uncompromising performance.</p>
         <div className="hero__ctas">
           <button type="button" className="btn btn--solid magnetic" onClick={() => go('machine')}>Explore the M4</button>
           <button type="button" className="btn magnetic" onClick={() => go('configurator')}>Configure yours</button>
@@ -98,7 +111,7 @@ export function Hero({ go }: { go: (id: string) => void }) {
         <button type="button" className={`chip${state === 'idle' ? ' chip--play' : ''}`} onClick={toggle} aria-busy={state === 'loading'}>
           {state === 'idle' && <i className="chip__play" aria-hidden="true" />}{label}
         </button>
-        <SoundChip onTurnOn={soundOn} />
+        {state !== 'idle' && <SoundChip onTurnOn={soundOn} />}
       </div>
       <a className="scroll-cue" inert={intro} href="#form" onClick={(e) => { e.preventDefault(); go('machine') }}>
         <span>Scroll</span><i aria-hidden="true" />

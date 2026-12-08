@@ -10,7 +10,13 @@ export function Finale({ reduced, go }: { reduced: boolean; go: (id: string) => 
   const root = useRef<HTMLElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const [near, setNear] = useState(false)
-  const [tall] = useState(() => window.matchMedia('(max-aspect-ratio: 1/1)').matches)
+  const [tall, setTall] = useState(() => window.matchMedia('(max-aspect-ratio: 1/1)').matches)
+  useEffect(() => {
+    const m = window.matchMedia('(max-aspect-ratio: 1/1)')
+    const on = () => setTall(m.matches)
+    m.addEventListener('change', on)
+    return () => m.removeEventListener('change', on)
+  }, [])
   const src = tall ? FINALE.tall : FINALE.wide
   // the ending names the car the visitor built, if they saved one
   const [build, setBuild] = useState(savedBuild)
@@ -38,7 +44,7 @@ export function Finale({ reduced, go }: { reduced: boolean; go: (id: string) => 
     if (!near || !v) return
     v.load()
     if (!reduced) v.play().catch(() => {})
-  }, [near, reduced])
+  }, [near, reduced, tall])
 
   // the closing film loops one phrase of the music, in step
   useEffect(() => filmMusic.attach(video.current!, MUSIC.finale), [])

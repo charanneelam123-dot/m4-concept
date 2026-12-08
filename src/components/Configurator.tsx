@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type PointerEvent
 import { PAINTS, type PaintId } from '../film/rig'
 import { FailGuard, webgl } from '../film/FailGuard'
 import type { ConfigView } from '../film/ConfigStage'
+import { COCKPIT } from '../config/media'
 
 // the site's own 3D car, loaded only when the configurator comes near
 const ConfigStage = lazy(() => import('../film/ConfigStage'))
@@ -10,10 +11,11 @@ const ANGLES: { id: ConfigView; name: string }[] = [{ id: 'side', name: 'Side' }
 
 /** Demonstration pricing only. These are not BMW's prices. */
 const BASE = 90000
-const PAINT_PRICE: Record<PaintId, number> = { black: 0, blue: 750, silver: 750, red: 1950 }
+const PAINT_PRICE: Record<PaintId, number> = { black: 0, white: 0, blue: 750, silver: 750, red: 1950, green: 1950, yellow: 1950 }
 const WHEELS = [
   { id: 'dark', name: 'Double-spoke, dark grey', price: 0, color: '#2e3034' },
   { id: 'bronze', name: 'Forged, gold bronze', price: 1500, color: '#8a6a3a' },
+  { id: 'silver', name: 'Forged, bright silver', price: 1500, color: '#b8bcc2' },
 ]
 const UPHOLSTERY = [
   { id: 'black', name: 'Black', price: 0, swatch: '#141414' },
@@ -126,16 +128,21 @@ function Profile({ paint, wheel, caliper, carbon }: { paint: string; wheel: stri
   )
 }
 
-/** A seat in the chosen upholstery: the exterior views cannot show it. */
-function Seat({ seat }: { seat: string }) {
-  const [main, accent] = { black: ['#1b1b1d', '#2c2c2f'], blue: ['#1b1b1d', '#1d5d99'], red: ['#3a1013', '#a3242b'] }[seat] ?? ['#1b1b1d', '#2c2c2f']
+/**
+ * The upholstery on the real cockpit photo. The seats are the only strongly coloured thing in that frame, so a hue
+ * shift recolours them and leaves the black trim around them as it is.
+ */
+const SEAT_FILTER: Record<string, string> = {
+  black: 'saturate(0) brightness(0.5) contrast(1.15)',
+  blue: 'hue-rotate(185deg) saturate(1.15) brightness(0.78)',
+  red: 'hue-rotate(-16deg) saturate(1.35) brightness(0.82)',
+}
+function Seat({ seat, load }: { seat: string; load: boolean }) {
   return (
-    <svg viewBox="0 0 80 96" className="seat" role="img" aria-label="Seat preview in the chosen upholstery">
-      <path d="M22 6 Q40 0 58 6 L60 30 Q62 36 56 40 L54 58 L26 58 L24 40 Q18 36 20 30 Z" fill={main} stroke={accent} strokeWidth="3" />
-      <path d="M33 18 Q40 15 47 18 L46 52 L34 52 Z" fill={accent} opacity="0.85" />
-      <path d="M18 60 Q40 54 62 60 L66 84 Q40 92 14 84 Z" fill={main} stroke={accent} strokeWidth="3" />
-      <path d="M30 63 Q40 60 50 63 L51 80 Q40 83 29 80 Z" fill={accent} opacity="0.85" />
-    </svg>
+    <figure className="seat">
+      <div className="seat__photo" style={{ backgroundImage: load ? `url(${COCKPIT.src})` : undefined, filter: SEAT_FILTER[seat] }} role="img" aria-label="Seat preview: the cockpit photo with the chosen upholstery colour" />
+      <figcaption>Colour preview on the cockpit photo</figcaption>
+    </figure>
   )
 }
 
@@ -269,7 +276,7 @@ export function Configurator({ paint, onPaint, reduced }: { paint: PaintId; onPa
         <fieldset className="config__seats">
           <legend>Upholstery</legend>
           <div className="row">{UPHOLSTERY.map((u) => swatch(cfg.seat === u.id, u.swatch, u.name, u.price, () => set({ seat: u.id })))}</div>
-          <Seat seat={cfg.seat} />
+          <Seat seat={cfg.seat} load={near || failed} />
         </fieldset>
         <fieldset>
           <legend>Brake calipers</legend>
@@ -290,7 +297,11 @@ export function Configurator({ paint, onPaint, reduced }: { paint: PaintId; onPa
           <h3>Your build</h3>
           <ul>{list.map((l) => <li key={l.label}><span>{l.label}</span><span>{l.value ? usd(l.value) : 'Included'}</span></li>)}</ul>
           <p className="source">Demonstration pricing for this concept. These are not BMW’s prices; check with a dealer.</p>
-          <button type="button" className="btn" onClick={reset}>Reset to standard</button>
+          <p className="summary__total"><span>Estimated total</span><strong>{usd(total)}</strong></p>
+          <div className="summary__actions">
+            <button type="button" className="btn" onClick={() => window.print()}>Print summary</button>
+            <button type="button" className="btn" onClick={reset}>Reset to standard</button>
+          </div>
         </div>
 
         <div className="config__bar">
