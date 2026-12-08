@@ -79,7 +79,7 @@ function Car({ look, onReady }: { look: Look; onReady: () => void }) {
     })
     const p = PAINTS[0]
     if (m.paint) Object.assign(m.paint, { metalness: p.metalness, roughness: p.roughness, clearcoat: 1, clearcoatRoughness: 0.03, side: THREE.DoubleSide })
-    if (m.glass) { m.glass.color.set('#0b0e11'); m.glass.opacity = 0.86; m.glass.roughness = 0.05; m.glass.metalness = 0; m.glass.envMapIntensity = 0.35; m.glass.depthWrite = false }
+    if (m.glass) { m.glass.color.set('#0b0e11'); m.glass.opacity = 0.86; m.glass.roughness = 0.05; m.glass.metalness = 0; m.glass.clearcoat = 0; m.glass.specularIntensity = 0.15; m.glass.envMapIntensity = 0.35; m.glass.depthWrite = false }
     if (m.lampglass) { m.lampglass.color.set('#05070a'); m.lampglass.opacity = 0.16; m.lampglass.depthWrite = false }
     if (m.tyre) { m.tyre.color.set('#1c1c1e'); m.tyre.metalness = 0; m.tyre.roughness = 0.78 }
     if (m.Material_698) { m.Material_698.color.set('#6a6c70'); m.Material_698.clearcoat = 0.5 }
@@ -134,9 +134,9 @@ function Car({ look, onReady }: { look: Look; onReady: () => void }) {
     return () => { t.kill() }
   }, [look.paint, m])
   useEffect(() => {
-    const rim = { dark: ['#3a3c40', 0.75, 0.34], bronze: ['#8a6a3a', 0.85, 0.3], silver: ['#c9ccd1', 0.9, 0.22] }[look.wheel] ?? ['#3a3c40', 0.75, 0.34]
+    const rim = { dark: ['#4a4d52', 0.85, 0.24], bronze: ['#8a6a3a', 0.85, 0.3], silver: ['#c9ccd1', 0.9, 0.22] }[look.wheel] ?? ['#4a4d52', 0.85, 0.24]
     m.rim?.color.set(rim[0] as string)
-    if (m.rim) { m.rim.metalness = rim[1] as number; m.rim.roughness = rim[2] as number }
+    if (m.rim) { m.rim.metalness = rim[1] as number; m.rim.roughness = rim[2] as number; m.rim.clearcoat = 0.6; m.rim.clearcoatRoughness = 0.1 }
     m.Material_773?.color.set({ blue: '#16588e', red: '#c41d26', black: '#141414' }[look.caliper] ?? '#16588e')
     m.upholstery?.color.set({ black: '#2b2c2e', blue: '#1d4f86', red: '#7e1a1f' }[look.seat] ?? '#2b2c2e')
     redraw()

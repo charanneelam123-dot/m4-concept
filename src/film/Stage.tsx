@@ -35,10 +35,10 @@ function Car({ paint, instant, onReady }: { paint: PaintId; instant: boolean; on
       if (!mesh.isMesh) return
       const m = mesh.material as THREE.MeshPhysicalMaterial
       if (m.name === 'paint') mesh.material = body
-      else if (m.name === 'glass') { m.color.set('#0b0e11'); m.opacity = 0.9; m.roughness = 0.05; m.metalness = 0; m.clearcoat = 0; m.specularIntensity = 0.6; m.envMapIntensity = 0.35; m.depthWrite = false }
+      else if (m.name === 'glass') { m.color.set('#0b0e11'); m.opacity = 0.9; m.roughness = 0.05; m.metalness = 0; m.clearcoat = 0; m.specularIntensity = 0.15; m.envMapIntensity = 0.35; m.depthWrite = false }
       else if (m.name === 'lampglass') { m.color.set('#05070a'); m.opacity = 0.16; m.roughness = 0.02; m.depthWrite = false }
       else if (m.name === 'upholstery') m.color.set('#2b2c2e')
-      else if (m.name === 'rim') { m.color.set('#3a3c40'); m.metalness = 0.75; m.roughness = 0.34 }
+      else if (m.name === 'rim') { m.color.set('#4a4d52'); m.metalness = 0.85; m.roughness = 0.24; m.clearcoat = 0.6; m.clearcoatRoughness = 0.1 }
       else if (m.name === 'tyre') { m.color.set('#1c1c1e'); m.metalness = 0; m.roughness = 0.78 }
       else if (m.name === 'Material_698') { m.color.set('#6a6c70'); m.clearcoat = 0.5 } // carbon roof and trim
       else if (m.name === 'muffler') { m.color.set('#0c0c0d'); m.roughness = 0.8 }
