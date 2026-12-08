@@ -29,6 +29,8 @@ export default defineConfig({
     // three.js lives in the lazy stage chunk, loaded after the opening shot
     chunkSizeWarningLimit: 1200,
     rollupOptions: {
+      // a styled page for addresses that do not exist; GitHub Pages serves 404.html for them
+      input: { main: resolve('index.html'), notFound: resolve('404.html') },
       output: {
         manualChunks(id) {
           if (id.includes('node_modules/gsap')) return 'gsap'

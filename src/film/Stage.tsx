@@ -25,7 +25,7 @@ function Car({ paint, instant, onReady }: { paint: PaintId; instant: boolean; on
     const p = PAINTS[0]
     return new THREE.MeshPhysicalMaterial({
       name: 'paint', color: p.color, metalness: p.metalness, roughness: p.roughness,
-      clearcoat: 1, clearcoatRoughness: 0.06, side: THREE.DoubleSide,
+      clearcoat: 1, clearcoatRoughness: 0.03, side: THREE.DoubleSide,
     })
   }, [])
 
@@ -199,8 +199,9 @@ function Softbox({ at, size, color = '#ffffff', power, feather = 0.45 }: {
 }
 
 /**
- * A bright cove: luminance rises smoothly from the floor to the ceiling, so reflections glide over the body.
- * One overhead box and soft flank lights add the highlights.
+ * A dark studio lit by long strip lights, the way cars are shot: the paint reflects mostly darkness, so its colour
+ * stays deep, and the strips draw crisp highlight lines along the bonnet, roof and shoulders. A soft overhead box
+ * and a low horizon band along each side keep the lower body and light paints readable.
  */
 export function Lights() {
   return (
@@ -212,15 +213,20 @@ export function Lights() {
           vertexShader="varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }"
           fragmentShader={`varying vec3 d;
             void main(){ float y = normalize(d).y;
-              vec3 c = mix(vec3(.34,.325,.30), vec3(.10,.105,.115), smoothstep(-.5, -.02, y)); // floor, darker towards the horizon
-              c = mix(c, vec3(.46,.46,.455), smoothstep(-.02, .34, y));
-              c = mix(c, vec3(.62,.615,.60), smoothstep(.34, 1., y));
+              vec3 c = mix(vec3(.16,.16,.165), vec3(.035,.037,.042), smoothstep(-.5, -.02, y)); // floor, darkest at the horizon
+              c = mix(c, vec3(.085,.088,.095), smoothstep(-.02, .3, y));
+              c = mix(c, vec3(.15,.15,.155), smoothstep(.3, 1., y));
               gl_FragColor = vec4(c, 1.); }`}
         />
       </mesh>
-      <Softbox power={7} color="#fffaf3" at={[0, 7, 0.6]} size={[7, 12]} feather={0.5} />
-      <Softbox power={3} color="#fff8ee" at={[9, 3.4, 0]} size={[26, 5]} feather={0.5} />
-      <Softbox power={3} color="#f7f9fc" at={[-9, 3.4, 0]} size={[26, 5]} feather={0.5} />
+      {/* a soft overhead box, dimmer than the strips, for the light that falls on the flat panels */}
+      <Softbox power={2.6} color="#fffaf3" at={[0, 8, 0]} size={[9, 14]} feather={0.5} />
+      {/* two long strips overhead, running nose to tail */}
+      <Softbox power={14} color="#ffffff" at={[1.6, 6.5, 0]} size={[0.9, 16]} feather={0.25} />
+      <Softbox power={14} color="#ffffff" at={[-1.6, 6.5, 0]} size={[0.9, 16]} feather={0.25} />
+      {/* a horizon band along each side: the bright line that runs down the doors */}
+      <Softbox power={9} color="#f6f4f0" at={[10, 1.3, 0]} size={[30, 1.8]} feather={0.35} />
+      <Softbox power={9} color="#f4f7fb" at={[-10, 1.3, 0]} size={[30, 1.8]} feather={0.35} />
       {/* kickers low at each end: a cool edge along the shoulders and roof, so even black paint keeps its outline */}
       <Softbox power={4.5} color="#dbe9ff" at={[0, 2.2, -11]} size={[18, 3]} feather={0.5} />
       <Softbox power={3} color="#fff3e6" at={[0, 2.2, 11]} size={[18, 3]} feather={0.5} />

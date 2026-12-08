@@ -375,7 +375,7 @@ a:hover { text-decoration-color: var(--m-light); }
 }
 
 /* ---- configurator ---- */
-.config { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(19rem, 0.9fr); gap: clamp(2rem, 4vw, 4rem); padding: clamp(6rem, 16svh, 10rem) var(--gutter); background: var(--carbon); }
+.config { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(19rem, 0.9fr); gap: clamp(2rem, 4vw, 4rem); padding: clamp(6rem, 16svh, 10rem) var(--gutter); background: var(--carbon); overflow-x: clip; }
 .config__stage { position: sticky; top: 6rem; align-self: start; }
 .config .display { font-size: clamp(2.6rem, 6vw, 6rem); }
 .config__view { position: relative; margin: 2rem 0 1.5rem; aspect-ratio: 820 / 360; touch-action: pan-y; }
@@ -387,6 +387,12 @@ a:hover { text-decoration-color: var(--m-light); }
 .config__view.is-live .profile { opacity: 0; }
 .config__angles { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1.25rem; margin: -0.5rem 0 1.5rem; }
 .config__hint { margin-left: auto; font-size: 0.8125rem; color: var(--ink-2); }
+/* on wide screens the car's stage fills the height beside the options, with a lit floor under the car */
+@media (min-width: 1101px) {
+  .config__stage { display: flex; flex-direction: column; height: calc(100svh - 7.5rem); min-height: 34rem; }
+  .config__view { flex: 1 1 auto; aspect-ratio: auto; min-height: 18rem; margin-bottom: 1.25rem; }
+  .config__view::before { content: ''; position: absolute; left: 4%; right: 4%; bottom: 6%; height: 46%; background: radial-gradient(50% 50% at 50% 62%, rgb(255 255 255 / 0.075), rgb(255 255 255 / 0.025) 55%, transparent 100%); pointer-events: none; }
+}
 .swatch span { display: grid; text-align: left; line-height: 1.25; }
 .swatch small { font-size: 0.75rem; font-weight: 500; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .seat { margin: 0.75rem 0 0; }

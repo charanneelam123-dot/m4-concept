@@ -1,0 +1,15 @@
+{
+  "name": "M4 Competition. Engineered to thrill.",
+  "short_name": "M4 Concept",
+  "description": "An independent design concept for the BMW M4 Competition. Not affiliated with BMW.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#050505",
+  "theme_color": "#050505",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}
