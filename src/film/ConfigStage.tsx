@@ -78,8 +78,8 @@ function Car({ look, onReady }: { look: Look; onReady: () => void }) {
       mesh.material = mat
     })
     const p = PAINTS[0]
-    if (m.paint) Object.assign(m.paint, { metalness: p.metalness, roughness: p.roughness, clearcoat: 1, clearcoatRoughness: 0.06, side: THREE.DoubleSide })
-    if (m.glass) { m.glass.color.set('#0b0e11'); m.glass.opacity = 0.86; m.glass.roughness = 0.03; m.glass.metalness = 0; m.glass.depthWrite = false }
+    if (m.paint) Object.assign(m.paint, { metalness: p.metalness, roughness: p.roughness, clearcoat: 1, clearcoatRoughness: 0.03, side: THREE.DoubleSide })
+    if (m.glass) { m.glass.color.set('#0b0e11'); m.glass.opacity = 0.86; m.glass.roughness = 0.05; m.glass.metalness = 0; m.glass.envMapIntensity = 0.35; m.glass.depthWrite = false }
     if (m.lampglass) { m.lampglass.color.set('#05070a'); m.lampglass.opacity = 0.16; m.lampglass.depthWrite = false }
     if (m.tyre) { m.tyre.color.set('#1c1c1e'); m.tyre.metalness = 0; m.tyre.roughness = 0.78 }
     if (m.Material_698) { m.Material_698.color.set('#6a6c70'); m.Material_698.clearcoat = 0.5 }

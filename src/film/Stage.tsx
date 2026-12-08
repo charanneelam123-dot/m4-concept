@@ -35,7 +35,7 @@ function Car({ paint, instant, onReady }: { paint: PaintId; instant: boolean; on
       if (!mesh.isMesh) return
       const m = mesh.material as THREE.MeshPhysicalMaterial
       if (m.name === 'paint') mesh.material = body
-      else if (m.name === 'glass') { m.color.set('#0b0e11'); m.opacity = 0.86; m.roughness = 0.03; m.metalness = 0; m.clearcoat = 0; m.specularIntensity = 0.6; m.depthWrite = false }
+      else if (m.name === 'glass') { m.color.set('#0b0e11'); m.opacity = 0.9; m.roughness = 0.05; m.metalness = 0; m.clearcoat = 0; m.specularIntensity = 0.6; m.envMapIntensity = 0.35; m.depthWrite = false }
       else if (m.name === 'lampglass') { m.color.set('#05070a'); m.opacity = 0.16; m.roughness = 0.02; m.depthWrite = false }
       else if (m.name === 'upholstery') m.color.set('#2b2c2e')
       else if (m.name === 'rim') { m.color.set('#3a3c40'); m.metalness = 0.75; m.roughness = 0.34 }
@@ -201,7 +201,8 @@ function Softbox({ at, size, color = '#ffffff', power, feather = 0.45 }: {
 /**
  * A dark studio lit by long strip lights, the way cars are shot: the paint reflects mostly darkness, so its colour
  * stays deep, and the strips draw crisp highlight lines along the bonnet, roof and shoulders. A soft overhead box
- * and a low horizon band along each side keep the lower body and light paints readable.
+ * and a broad glow around the horizon keep the flanks and light paints readable; a hard band there would show up
+ * as white side windows and pick out every dent in the doors.
  */
 export function Lights() {
   return (
@@ -216,17 +217,26 @@ export function Lights() {
               vec3 c = mix(vec3(.16,.16,.165), vec3(.035,.037,.042), smoothstep(-.5, -.02, y)); // floor, darkest at the horizon
               c = mix(c, vec3(.085,.088,.095), smoothstep(-.02, .3, y));
               c = mix(c, vec3(.15,.15,.155), smoothstep(.3, 1., y));
+              c += vec3(.17,.17,.175) * exp(-pow((y - .12) / .26, 2.)); // a broad, soft glow around the horizon for the flanks
               gl_FragColor = vec4(c, 1.); }`}
         />
       </mesh>
       {/* a soft overhead box, dimmer than the strips, for the light that falls on the flat panels */}
       <Softbox power={2.6} color="#fffaf3" at={[0, 8, 0]} size={[9, 14]} feather={0.5} />
-      {/* two long strips overhead, running nose to tail */}
-      <Softbox power={14} color="#ffffff" at={[1.6, 6.5, 0]} size={[0.9, 16]} feather={0.25} />
-      <Softbox power={14} color="#ffffff" at={[-1.6, 6.5, 0]} size={[0.9, 16]} feather={0.25} />
-      {/* a horizon band along each side: the bright line that runs down the doors */}
-      <Softbox power={9} color="#f6f4f0" at={[10, 1.3, 0]} size={[30, 1.8]} feather={0.35} />
-      <Softbox power={9} color="#f4f7fb" at={[-10, 1.3, 0]} size={[30, 1.8]} feather={0.35} />
+      {/* two strips high overhead, short enough that their ends stay well above the side windows and door tops,
+          which lean inwards and would otherwise mirror them as white patches */}
+      <Softbox power={10} color="#ffffff" at={[1.5, 8, 0]} size={[0.8, 8]} feather={0.25} />
+      <Softbox power={10} color="#ffffff" at={[-1.5, 8, 0]} size={[0.8, 8]} feather={0.25} />
+      {/* high in front and behind, on the car's axis: highlights along the bonnet, windscreen and boot lid that the
+          side windows, facing out sideways, cannot pick up */}
+      <Softbox power={5} color="#fffaf3" at={[0, 5.5, 6.5]} size={[7, 2.6]} feather={0.4} />
+      <Softbox power={3.5} color="#f4f7fb" at={[0, 5.5, -6.5]} size={[7, 2.6]} feather={0.4} />
+      {/* four soft panels low on the diagonals: crisp highlights on the bonnet and wings from three-quarter views,
+          away from the straight-out sideways direction the side windows mirror */}
+      <Softbox power={6} color="#fffaf3" at={[7, 2, 7]} size={[10, 3]} feather={0.45} />
+      <Softbox power={6} color="#fffaf3" at={[-7, 2, 7]} size={[10, 3]} feather={0.45} />
+      <Softbox power={7} color="#f4f7fb" at={[7, 2, -7]} size={[10, 3]} feather={0.45} />
+      <Softbox power={7} color="#f4f7fb" at={[-7, 2, -7]} size={[10, 3]} feather={0.45} />
       {/* kickers low at each end: a cool edge along the shoulders and roof, so even black paint keeps its outline */}
       <Softbox power={4.5} color="#dbe9ff" at={[0, 2.2, -11]} size={[18, 3]} feather={0.5} />
       <Softbox power={3} color="#fff3e6" at={[0, 2.2, 11]} size={[18, 3]} feather={0.5} />
