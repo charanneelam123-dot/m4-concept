@@ -10,6 +10,7 @@ import { EngineSound } from './components/EngineSound'
 import { Configurator } from './components/Configurator'
 import { SpecSheet } from './components/SpecSheet'
 import { Collection } from './components/Collection'
+import { Compare } from './components/Compare'
 import { Finale } from './components/Finale'
 import { Cursor } from './components/Cursor'
 import { type Chapter, type PaintId } from './film/rig'
@@ -25,6 +26,7 @@ export default function App() {
   const [chapter, setChapter] = useState<Chapter>('arrival')
   const [paint, setPaint] = useState<PaintId>('black')
   const filmGo = useRef<(c: Chapter) => void>(() => {})
+  const follow = useRef(0)
 
   const go = useCallback((id: string, instant = false) => {
     if (id === 'top') { window.scrollTo({ top: 0, behavior: reduced ? 'instant' : 'smooth' }); document.getElementById('h-top')?.focus({ preventScroll: true }); return }
@@ -38,9 +40,32 @@ export default function App() {
     const el = document.getElementById(id)
     if (!el) return
     // pinned sections sit inside a spacer; scroll to where the pin starts
-    const st = ScrollTrigger.getAll().find((s) => s.trigger === el && s.pin)
-    const top = st ? st.start : el.getBoundingClientRect().top + window.scrollY
+    const target = () => {
+      const st = ScrollTrigger.getAll().find((s) => s.trigger === el && s.pin)
+      return st ? st.start : el.getBoundingClientRect().top + window.scrollY
+    }
+    let top = target()
     window.scrollTo({ top, behavior: reduced || instant ? 'instant' : 'smooth' })
+    // soon after load the 3D chapters above are still adding their scroll length, so the section can move while the
+    // page scrolls to it; follow it for a few seconds unless the visitor takes over
+    if (!instant) {
+      setSettled(true)
+      clearInterval(follow.current)
+      let n = 0
+      const stop = () => { clearInterval(follow.current); window.removeEventListener('wheel', stop); window.removeEventListener('touchstart', stop); window.removeEventListener('keydown', stop) }
+      window.addEventListener('wheel', stop, { once: true, passive: true })
+      window.addEventListener('touchstart', stop, { once: true, passive: true })
+      window.addEventListener('keydown', stop, { once: true })
+      let last = -1, still = 0
+      follow.current = window.setInterval(() => {
+        const t = target(), y = window.scrollY
+        if (Math.abs(t - top) > 2) { top = t; window.scrollTo({ top, behavior: Math.abs(y - t) > window.innerHeight ? 'smooth' : 'instant' }) }
+        else if (Math.abs(y - last) < 1 && Math.abs(y - t) > 2) window.scrollTo({ top: t, behavior: 'instant' }) // the scroll stopped short
+        still = Math.abs(y - t) <= 2 ? still + 1 : 0
+        last = y
+        if (still >= 3 || ++n >= 25) stop()
+      }, 300)
+    }
     el.querySelector<HTMLElement>('h2')?.setAttribute('tabindex', '-1')
     el.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true })
   }, [reduced])
@@ -84,6 +109,7 @@ export default function App() {
         <SpecSheet />
         <Configurator paint={paint} onPaint={setPaint} reduced={reduced} />
         <Collection reduced={reduced} />
+        <Compare />
         <Finale reduced={reduced} go={go} />
       </main>
       <footer className="footer">

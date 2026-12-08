@@ -12,12 +12,15 @@ export function Cursor({ reduced }: { reduced: boolean }) {
     if (reduced || !window.matchMedia('(hover: hover) and (pointer: fine)').matches) return
     const el = ring.current!
     el.style.display = 'block'
+    el.style.opacity = '0' // hidden until the pointer first moves, so it never sits in the corner
+    let shown = false
     const x = gsap.quickTo(el, 'x', { duration: 0.35, ease: 'power3.out' })
     const y = gsap.quickTo(el, 'y', { duration: 0.35, ease: 'power3.out' })
     let pulled: HTMLElement | null = null
 
     const move = (e: PointerEvent) => {
       x(e.clientX); y(e.clientY)
+      if (!shown) { shown = true; gsap.set(el, { x: e.clientX, y: e.clientY }); el.style.opacity = '1' }
       const t = (e.target as HTMLElement).closest<HTMLElement>('a, button, input, label, [role="slider"]')
       el.classList.toggle('is-hover', !!t)
       const m = (e.target as HTMLElement).closest<HTMLElement>('.magnetic')

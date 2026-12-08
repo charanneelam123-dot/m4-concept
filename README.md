@@ -3,6 +3,30 @@
 An independent design concept for the BMW M4 Competition (G82). Not affiliated with, or endorsed by, BMW AG.
 It uses no BMW logo or roundel; the mark is the three M stripes.
 
+**Live site: https://charanneelam123-dot.github.io/m4-concept/**
+
+![The opening screen: a black M4 Competition head-on at dusk, under the headline "Engineered to thrill."](docs/screenshots/hero.jpg)
+
+| | |
+|---|---|
+| ![The real-time 3D car, side-on in the studio](docs/screenshots/design.jpg) | ![The configurator: paints, wheels, upholstery and a running demo price](docs/screenshots/configurator.jpg) |
+| A real-time 3D car with a scroll-driven camera | A configurator rendered live from the same model |
+| ![The technical data sheet, grouped like a brochure's last pages](docs/screenshots/specs.jpg) | ![Two M cars compared side by side](docs/screenshots/compare.jpg) |
+| Every figure, sourced, in US or metric units | Any two cars from the M range, side by side |
+
+<img src="docs/screenshots/phone.jpg" width="260" alt="The opening screen on a phone">
+
+What is on the page:
+
+- An opening film cut from real stock footage, with its own soundtrack (plays only when asked).
+- A 3D M4 to walk around, zoom and repaint, lit like a studio.
+- Performance, with a real-time 0–60 run timed to the official 3.4 s.
+- The cockpit, feature by feature, on a real interior photo.
+- The engine: a real M4 recording you can start and rev, with a live tachometer.
+- The full technical data, sourced from BMW's US press releases.
+- A configurator with seven paints, three wheels, upholstery, calipers and packages; saves, shares and prints.
+- The M range from M2 to M8, and a tool to compare any two.
+
 ## Run it
 
 Requires Node 20+.
@@ -24,16 +48,18 @@ it stays on Vite rather than moving to Next.js.
 | 1 | Hero film, `components/Hero.tsx` | **Real stock footage** of an M4 Competition coupé, edited for the site (see "Films" below), credited on the page. Tap to play: the page opens on the film's last frame (`media/intro-end.webp`, `intro-tall-end.webp`) with the headline over it, and the film is only downloaded when Play film or Sound on is pressed. While it plays the headline steps aside and returns on the second big hit. |
 | 2 | The machine, `film/Film.tsx` | Real-time 3D model, scroll-driven camera. |
 | 3 | Performance, `components/Performance.tsx` | Verified figures (source below), animated counters, SVG speedometer and tachometer. |
-| 4 | 360° explorer, same 3D stage | Drag/arrow keys to turn, + / − to zoom, Front/Side/Rear/Wheel/Headlight views, four illustrative paints. |
-| 5 | Interior, `components/Interior.tsx` | **Real photo** of the G80 cockpit the M4 shares (Pexels, credited). Scroll moves a camera across seven features; the ambient colour picker tints a light line drawn along the console trim. |
+| 4 | 360° explorer, same 3D stage | Drag/arrow keys to turn, + / − to zoom, Front/Side/Rear/Wheel/Headlight views, seven illustrative paints. |
+| 5 | Interior, `components/Interior.tsx` | **Real photo** of the G80 cockpit the M4 shares (Pexels, credited). Scroll moves a camera across five features; the ambient colour picker tints a light line drawn along the console trim. |
 | 6 | Engine, `components/EngineSound.tsx` | Engine sound from a **real M4 recording** (start, looping idle, two throttle blips, key-off), credited. The tachometer is timed to the recordings. See Engine sound below. |
 | 7 | Configurator, `components/Configurator.tsx` | Rendered live from the site's own 3D model (`film/ConfigStage.tsx`), with Side, Front ¾, Front and Rear views: paint, wheels, calipers, seats and the carbon package change on the car. The model's carbon parts share one material, so the configurator splits them by position: the roof stays carbon (standard), and the mirror caps, splitter and diffuser switch between body colour and carbon. The flat drawing is kept as a fallback without WebGL. **Demonstration pricing**, labelled. Saves to the device and copies a share link; opening that link lands on the configurator, and any value in it the configurator does not offer falls back to the default. |
+| 7b | Technical data, `components/SpecSheet.tsx` | Every figure from BMW Group US press releases (`config/specs.ts`), with a US/metric toggle. Rows only stated in BMW's 2022 releases for the same car are marked MY2022; metric values are converted. |
 | 8 | M collection, `components/Collection.tsx` | **Real photos** of the M2, M3, M5 and M8 (Pexels, credited; the M5's plate is blurred) and a frame of the site's M4 footage. Cropped by `scripts/films/photos.html?go`. Horizontal pinned reel on desktop, vertical list on phones. |
+| 8b | Compare, `components/Compare.tsx` | Any two cars from the M range side by side, from `config/models.ts`; each car's figures are from its own BMW Group US press release, linked under the table. |
 | 9 | Finale, `components/Finale.tsx` | **Real stock footage**, dusk by the sea, loops through black. Credited. |
 
 Specifications: 2025 M4 Competition xDrive Coupé (US): 523 hp, 479 lb-ft, 0–60 mph 3.4 s, 155 mph limited
 (180 mph with M Driver's Package), 3.0-litre M TwinPower Turbo inline-six, 8-speed M Steptronic, M xDrive. From the
-[BMW Group US press release](https://www.press.bmwgroup.com/usa/article/detail/T0439244EN_US/the-new-2025-bmw-m4-coupe-and-m4-convertible).
+[BMW Group US press release](https://newsroom.bmwgroup.com/americas/the-new-2025-bmw-m4-coupe-and-m4-convertible).
 
 ## Films
 
